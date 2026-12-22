@@ -7,6 +7,7 @@ pub mod display;
 pub mod display_chip;
 pub mod display_menu;
 pub(crate) mod git_branch_on_click;
+pub(crate) mod link_chip;
 pub(crate) mod logging;
 pub mod node_version_popup;
 pub mod prompt;
@@ -202,6 +203,8 @@ pub enum ContextChipKind {
     Subshell,
     /// A chip that shows the plan and todo list for the current conversation.
     AgentPlanAndTodoList,
+    /// The Jira ticket of the current git branch (a link chip, see [`link_chip`]).
+    JiraTicket,
 }
 
 impl ContextChipKind {
@@ -333,6 +336,7 @@ impl ContextChipKind {
                 |_| None,
                 RefreshConfig::OnDemandOnly,
             )),
+            Self::JiraTicket => Some(link_chip::jira_ticket_chip()),
             Self::KubernetesContext => Some(ContextChip::shell_builtin(
                 "Kubernetes Context",
                 builtins::kubernetes_current_context(),
@@ -409,6 +413,10 @@ impl ContextChipKind {
             }
             Self::GitDiffStats => ChipValue::Text("3 • +10 -2".to_string()),
             Self::GithubPullRequest => ChipValue::Text("PR #123".to_string()),
+            Self::JiraTicket => ChipValue::Text(
+                "https://example.atlassian.net/browse/ABC-123\tABC-123 · In Progress · Fix the login page"
+                    .to_string(),
+            ),
             Self::VirtualEnvironment => ChipValue::Text("pyenv".to_string()),
             Self::CondaEnvironment => ChipValue::Text("condaenv".to_string()),
             Self::NodeVersion => ChipValue::Text("v18.17.0".to_string()),
@@ -443,6 +451,7 @@ impl ContextChipKind {
             Self::GitBranchStatus => prompt_colors.input_prompt_branch,
             Self::GitDiffStats => prompt_colors.input_prompt_branch,
             Self::GithubPullRequest => prompt_colors.input_prompt_branch,
+            Self::JiraTicket => prompt_colors.input_prompt_branch,
             Self::VirtualEnvironment => prompt_colors.input_prompt_virtual_env,
             Self::CondaEnvironment => prompt_colors.input_prompt_virtual_env,
             Self::NodeVersion => prompt_colors.input_prompt_virtual_env,
@@ -484,6 +493,7 @@ impl ContextChipKind {
         match self {
             Self::ShellGitBranch | Self::GitBranchStatus => format!("git:({text})"),
             Self::GithubPullRequest => github_pr_display_text_from_url(&text).unwrap_or(text),
+            Self::JiraTicket => link_chip::shown_text(self, text),
             Self::KubernetesContext => format!("⎈ {text}"),
             Self::SvnBranch => format!("svn:({text})"),
             Self::SvnDirtyItems => format!("±{text}"),
@@ -546,6 +556,7 @@ impl ContextChipKind {
             Self::ShellGitBranch | Self::GitBranchStatus | Self::SvnBranch => Some(Icon::GitBranch),
             Self::GitDiffStats | Self::SvnDirtyItems => Some(Icon::File),
             Self::GithubPullRequest => Some(Icon::Github),
+            Self::JiraTicket => Some(link_chip::icon(self)),
             Self::KubernetesContext => Some(Icon::Globe),
             Self::AgentPlanAndTodoList => Some(Icon::CheckSkinny),
             Self::Custom { .. } => None,
@@ -574,6 +585,7 @@ pub fn available_chips() -> Vec<ContextChipKind> {
     if FeatureFlag::GithubPrPromptChip.is_enabled() {
         chips.push(ContextChipKind::GithubPullRequest);
     }
+    chips.push(ContextChipKind::JiraTicket);
     chips.extend([
         ContextChipKind::Date,
         ContextChipKind::Time12,
@@ -685,6 +697,7 @@ pub fn render_text_from_kind(
 ) {
     let styles = kind.default_styles(appearance, is_in_agent_view);
     let prompt_colors: PromptColors = appearance.theme().clone().into();
+    let value = link_chip::shown_text(&kind, value);
 
     // Keep in sync with `ContextChipKind::display_value`
     match kind {

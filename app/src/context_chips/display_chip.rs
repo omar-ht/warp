@@ -640,6 +640,8 @@ pub enum DisplayChipKind {
         menu: ViewHandle<DisplayChipMenu>,
     },
     GithubPullRequest,
+    /// A chip whose value holds a URL and a text (see [`super::link_chip`]).
+    Link,
     GitDiffStats {
         line_changes_info: Option<GitLineChanges>,
     },
@@ -653,6 +655,7 @@ impl DisplayChipKind {
             DisplayChipKind::GitBranch { menu_open, .. }
             | DisplayChipKind::GitBranchStatus { menu_open, .. } => *menu_open,
             DisplayChipKind::GithubPullRequest
+            | DisplayChipKind::Link
             | DisplayChipKind::GitDiffStats { .. }
             | DisplayChipKind::Text
             | DisplayChipKind::Ssh
@@ -935,6 +938,7 @@ impl DisplayChip {
                 menu: Self::git_branch_menu(&chip_result.on_click_values, ctx),
             },
             ContextChipKind::GithubPullRequest => DisplayChipKind::GithubPullRequest,
+            ContextChipKind::JiraTicket => DisplayChipKind::Link,
             ContextChipKind::WorkingDirectory => {
                 let dir_path = chip_result
                     .value
@@ -1265,7 +1269,8 @@ impl DisplayChip {
             | DisplayChipKind::CondaEnvironment
             | DisplayChipKind::NodeVersion { .. }
             | DisplayChipKind::AgentPlanAndTodoList { .. }
-            | DisplayChipKind::GithubPullRequest => {}
+            | DisplayChipKind::GithubPullRequest
+            | DisplayChipKind::Link => {}
         }
         false
     }
@@ -1483,6 +1488,54 @@ impl DisplayChip {
                         url.clone(),
                     ));
                 }
+            })
+            .with_cursor(Cursor::PointingHand)
+            .finish()
+    }
+
+    /// A chip that shows the text of its value and opens its URL on a click.
+    fn link_chip(&self, app: &AppContext) -> Box<dyn Element> {
+        let appearance = Appearance::as_ref(app);
+        let font_color = if self.is_in_agent_view {
+            agent_view_chip_color(appearance)
+        } else {
+            appearance.theme().ansi_fg_green()
+        };
+        let value = super::link_chip::parse_link_chip_value(&self.text);
+        let chip_text = value.text.to_owned();
+        let url = value.url.map(str::to_owned);
+        let icon = super::link_chip::icon(&self.chip_kind);
+        let tooltip = super::link_chip::tooltip(&self.chip_kind);
+        let is_in_agent_view = self.is_in_agent_view;
+        let has_url = url.is_some();
+
+        let hover = Hoverable::new(self.mouse_state.clone(), move |state| {
+            let mut config = UdiChipConfig::new_with_icon(icon, font_color, chip_text.clone())
+                .with_hovered(state.is_hovered());
+            if is_in_agent_view {
+                config = config.for_agent_view();
+            }
+            let chip_element = render_udi_chip(config, appearance);
+
+            let mut stack = Stack::new().with_child(chip_element);
+            if has_url && state.is_hovered() {
+                let tool_tip = appearance
+                    .ui_builder()
+                    .tool_tip(tooltip.to_string())
+                    .build()
+                    .finish();
+                stack.add_positioned_overlay_child(tool_tip, udi_tooltip_positioning());
+            }
+            stack.finish()
+        });
+
+        let Some(url) = url else {
+            return hover.finish();
+        };
+        hover
+            .on_click(move |ctx, _app, _position| {
+                // This action only opens the URL, so it serves every link chip.
+                ctx.dispatch_typed_action(DisplayChipAction::OpenGithubPullRequest(url.clone()));
             })
             .with_cursor(Cursor::PointingHand)
             .finish()
@@ -2039,6 +2092,7 @@ impl DisplayChip {
                 menu,
             } => Some(self.git_branch_status_chip(tracking_status, *menu_open, menu, app)),
             DisplayChipKind::GithubPullRequest => Some(self.github_pull_request_chip(app)),
+            DisplayChipKind::Link => Some(self.link_chip(app)),
             DisplayChipKind::GitDiffStats { line_changes_info } => {
                 self.git_diff_stats_chip(line_changes_info, app)
             }
@@ -2160,6 +2214,7 @@ impl TypedActionView for DisplayChip {
                 | DisplayChipKind::AgentPlanAndTodoList { .. }
                 | DisplayChipKind::Text
                 | DisplayChipKind::GithubPullRequest
+                | DisplayChipKind::Link
                 | DisplayChipKind::GitDiffStats { .. } => {}
                 DisplayChipKind::NodeVersion { popup_open, .. } => {
                     *popup_open = false;

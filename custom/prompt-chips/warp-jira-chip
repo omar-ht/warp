@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# warp-jira-chip: print the Jira ticket of the current git branch for the Warp
+# "Jira Ticket" prompt chip.
+#
+# Output: one line "<url><TAB><text>", for example
+#   https://example.atlassian.net/browse/ABC-123<TAB>ABC-123 · In Progress · Fix the login page
+# The script prints nothing when the branch name has no ticket key of the
+# configured projects. It always exits 0.
+#
+# Settings: ~/.config/warp-fork/jira.sh (see jira.example.sh).
+# Token (optional, for the status and the title): a macOS keychain item with
+# the service name "warp-jira-chip". Its account is your Atlassian email:
+#   security add-generic-password -a "you@example.com" -s warp-jira-chip -w
+# Without a token, the chip shows only the key.
+#
+# The script keeps the status and the title for each key in a cache, so most
+# runs make no network call.
+
+set -uo pipefail
+
+CONFIG_FILE="${WARP_JIRA_CHIP_CONFIG:-$HOME/.config/warp-fork/jira.sh}"
+JIRA_SITE=""                 # For example: example.atlassian.net
+JIRA_PROJECTS=""             # For example: "ABC" or "ABC, OPS"
+CACHE_TTL_SECONDS=300
+TITLE_MAX_CHARS=40
+KEYCHAIN_SERVICE="warp-jira-chip"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/warp-fork/jira"
+# shellcheck source=/dev/null
+[ -f "$CONFIG_FILE" ] && . "$CONFIG_FILE"
+
+# The site goes into a URL, so accept only a host name.
+[[ "$JIRA_SITE" =~ ^[A-Za-z0-9.-]+$ ]] || exit 0
+PROJECTS="$(printf '%s' "$JIRA_PROJECTS" | tr -s ', ' '\n\n' | grep -E '^[A-Za-z][A-Za-z0-9_]*$' | paste -sd '|' - || true)"
+[ -n "$PROJECTS" ] || exit 0
+
+BRANCH="$(git branch --show-current 2>/dev/null || true)"
+[ -n "$BRANCH" ] || exit 0
+# The key must not follow a letter or a digit, so "XABC-1" does not match "ABC".
+KEY="$(printf '%s' "$BRANCH" | grep -oiE "(^|[^A-Za-z0-9])($PROJECTS)-[0-9]+" | head -n 1 \
+  | grep -oiE "($PROJECTS)-[0-9]+" | tr '[:lower:]' '[:upper:]' || true)"
+[ -n "$KEY" ] || exit 0
+URL="https://$JIRA_SITE/browse/$KEY"
+
+# Prints "<status><TAB><title>" for the key, or nothing when Jira does not know
+# the key. Returns 1 when there is no token, and 2 when the request fails.
+fetch_ticket() {
+  local email token body code
+  command -v jq > /dev/null 2>&1 || return 1
+  email="$(security find-generic-password -s "$KEYCHAIN_SERVICE" 2> /dev/null \
+    | sed -n 's/^ *"acct"<blob>="\(.*\)"$/\1/p')"
+  token="$(security find-generic-password -s "$KEYCHAIN_SERVICE" -w 2> /dev/null)" || return 1
+  [ -n "$email" ] && [ -n "$token" ] || return 1
+  # Give the credentials to curl on stdin, so that "ps" does not show them.
+  body="$(printf 'user = "%s:%s"\n' "${email//\"/\\\"}" "${token//\"/\\\"}" \
+    | curl -sS --max-time 4 -K - -H 'Accept: application/json' -w '\n%{http_code}' \
+      "https://$JIRA_SITE/rest/api/3/issue/$KEY?fields=summary,status" 2> /dev/null)" || return 2
+  code="${body##*$'\n'}"
+  body="${body%$'\n'*}"
+  case "$code" in
+    200)
+      printf '%s' "$body" | jq -r --argjson max "$TITLE_MAX_CHARS" '
+        def clean: (. // "") | gsub("[[:cntrl:]]"; " ") | gsub(" {2,}"; " ") | gsub("^ +| +$"; "");
+        (.fields.status.name | clean) as $status
+        | (.fields.summary | clean) as $title
+        | ($title | if length > $max then .[0:($max - 1)] + "…" else . end) as $short
+        | "\($status)\t\($short)"' 2> /dev/null || return 2
+      ;;
+    404) ;;  # Jira does not know this key. Cache the empty result.
+    *) return 2 ;;
+  esac
+}
+
+INFO=""
+CACHE_FILE="$CACHE_DIR/$KEY"
+NOW="$(date +%s)"
+if [ -f "$CACHE_FILE" ] && [ $(( NOW - $(stat -f %m "$CACHE_FILE") )) -lt "$CACHE_TTL_SECONDS" ]; then
+  INFO="$(cat "$CACHE_FILE")"
+else
+  FRESH="$(fetch_ticket)"
+  FETCH_STATUS=$?
+  if [ "$FETCH_STATUS" -eq 0 ]; then
+    INFO="$FRESH"
+    mkdir -p "$CACHE_DIR" && printf '%s' "$INFO" > "$CACHE_FILE"
+  elif [ "$FETCH_STATUS" -eq 2 ] && [ -f "$CACHE_FILE" ]; then
+    # The request failed. Show the old data, and wait one TTL before the next try.
+    INFO="$(cat "$CACHE_FILE")"
+    touch "$CACHE_FILE"
+  elif [ "$FETCH_STATUS" -eq 2 ]; then
+    # The request failed and there is no old data. Wait one TTL before the next try.
+    mkdir -p "$CACHE_DIR" && : > "$CACHE_FILE"
+  fi
+  # With no token (status 1), write no cache, so a new token works at once.
+fi
+
+TEXT="$KEY"
+STATUS="${INFO%%$'\t'*}"
+TITLE=""
+[ "$INFO" != "$STATUS" ] && TITLE="${INFO#*$'\t'}"
+[ -n "$STATUS" ] && TEXT="$TEXT · $STATUS"
+[ -n "$TITLE" ] && TEXT="$TEXT · $TITLE"
+printf '%s\t%s\n' "$URL" "$TEXT"
+exit 0
