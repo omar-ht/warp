@@ -30,6 +30,7 @@ use crate::ai::agent::conversation::AIAgentHarness;
 use crate::ai::blocklist::PendingAttachment;
 use crate::auth::auth_manager::LoginGatedFeature;
 use crate::drive::items::WarpDriveItemId;
+use crate::morning_brief::ReportKind;
 use crate::palette::PaletteMode;
 use crate::pane_group::PaneGroup;
 use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
@@ -880,6 +881,13 @@ pub enum WorkspaceAction {
     RefreshMorningBrief,
     /// Copies the Standup block of today's morning brief to the clipboard.
     CopyMorningStandup,
+    /// Writes a report (for example the end-of-day wrap-up) again, and shows a toast to open it.
+    WriteMorningReport(ReportKind),
+    /// Opens a report file in a new tab, and removes its toast.
+    OpenMorningReport {
+        path: PathBuf,
+        kind: ReportKind,
+    },
     /// Opens the Claude Code sessions tab, or focuses it when it is open.
     OpenClaudeSessions,
     /// Opens a terminal tab in `cwd` and resumes the Claude Code session there.
@@ -1022,6 +1030,7 @@ impl WorkspaceAction {
             | ToggleVerticalTabsPanel
             | OpenVerticalTabsPanel
             | OpenMorningBrief
+            | OpenMorningReport { .. }
             | OpenClaudeSessions
             | ResumeClaudeSession { .. }
             | OpenGitPanel => true, // actions that actually change a state of the state of user's
@@ -1227,6 +1236,7 @@ impl WorkspaceAction {
             | OpenNetworkLogPane
             | RefreshMorningBrief
             | CopyMorningStandup
+            | WriteMorningReport(_)
             | OpenNewWindowForTeam { .. }
             | BrowseTeams
             | ShowTeamSwitcherMenu => false,

@@ -18,12 +18,12 @@ Use the read tools that you have. Load a tool with tool search before you call i
    - Find messages that mention me: `slack_search_public_and_private` with the query `<@MY_USER_ID> after:<date>`.
    - Find direct messages to me: `slack_search_public_and_private` with the query `to:<@MY_USER_ID> after:<date>`. If that query fails, skip it.
 3. **Meetings.** Use `list_meetings` for meetings after the window start and for today. For each past meeting, use `get_meeting_action_items` to find the action items for me.
-4. **Local data.** Use the git commits, pull requests, Claude Code sessions and the previous brief below.
+4. **Local data.** Use the git commits, pull requests, Claude Code sessions, the previous brief and the wrap-up of the previous day below.
 
 ## Rules
 
 - "Done" is a Jira ticket that moved to a QA or done status after the window start, a merged pull request, or commits that finish a piece of work.
-- Compare with the "Today" section of the previous brief. Mark a planned task that did not happen as "(carried over)".
+- Compare with the "Today" section of the previous brief. If there is a wrap-up of the previous day, also use its "Tomorrow" section as the plan. Mark a planned task that did not happen as "(carried over)".
 - "Needs your reply" is a Slack message that asks me something or mentions me, when I did not reply after it.
 - Group the commits by ticket key or feature. Do not list each commit.
 - Write each item on one line. Link Jira keys as `[VER-123](https://<site>/browse/VER-123)`. Link Slack messages with their permalink when you have it. Link pull requests with their URL.

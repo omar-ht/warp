@@ -24623,6 +24623,12 @@ impl TypedActionView for Workspace {
             CopyMorningStandup => {
                 self.copy_morning_standup(ctx);
             }
+            WriteMorningReport(kind) => {
+                self.write_morning_report(*kind, ctx);
+            }
+            OpenMorningReport { path, kind } => {
+                self.open_morning_report(path.clone(), *kind, ctx);
+            }
             FixSettingsWithOz { error_description } => {
                 use crate::ai::skills::SkillManager;
                 let modify_settings_skill = SkillManager::as_ref(ctx)

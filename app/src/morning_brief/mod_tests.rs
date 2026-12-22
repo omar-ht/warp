@@ -59,3 +59,23 @@ fn into_text_fails_with_the_script_error_text() {
 fn into_text_fails_on_empty_output() {
     assert!(output(Some(0), " \n", "").into_text().is_err());
 }
+
+#[test]
+fn into_report_path_names_a_busy_run() {
+    let err = output(
+        Some(2),
+        "",
+        "morning-brief: another run is busy (/x/.lock).\n",
+    )
+    .into_report_path()
+    .unwrap_err();
+    assert_eq!(err.to_string(), super::BUSY_TEXT);
+}
+
+#[test]
+fn into_report_path_returns_the_report_path() {
+    let path = output(Some(0), "/tmp/brief/wrapup-2026-12-22.md\n", "")
+        .into_report_path()
+        .unwrap();
+    assert_eq!(path, PathBuf::from("/tmp/brief/wrapup-2026-12-22.md"));
+}

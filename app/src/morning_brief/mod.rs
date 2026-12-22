@@ -24,6 +24,37 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(60);
 /// The script exits with this code when another run holds its lock.
 const BUSY_EXIT_CODE: i32 = 2;
 const BUSY_RETRY_DELAY: Duration = Duration::from_secs(20);
+const BUSY_TEXT: &str = "Another morning-brief run is busy. Try again in one minute.";
+
+/// A report that the `morning-brief` script writes only when the user asks for it. Each request
+/// writes the report again. The report opens in a markdown file tab, not in the brief pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReportKind {
+    /// The end-of-day wrap-up (`--wrapup`).
+    WrapUp,
+}
+
+impl ReportKind {
+    /// The name of the report in toasts.
+    pub fn name(self) -> &'static str {
+        match self {
+            ReportKind::WrapUp => "end-of-day wrap-up",
+        }
+    }
+
+    /// The object ID of the toasts for this report. A new toast replaces an older one.
+    pub fn toast_id(self) -> &'static str {
+        match self {
+            ReportKind::WrapUp => "morning_brief:wrapup",
+        }
+    }
+
+    fn script_args(self) -> &'static [&'static str] {
+        match self {
+            ReportKind::WrapUp => &["--wrapup"],
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MorningBriefState {
@@ -227,6 +258,11 @@ pub fn init(app: &mut AppContext) {
             "Copy the standup from the morning brief",
             WorkspaceAction::CopyMorningStandup,
         ),
+        EditableBinding::new(
+            "workspace:write_wrapup",
+            "Write the end-of-day wrap-up",
+            WorkspaceAction::WriteMorningReport(ReportKind::WrapUp),
+        ),
     ]);
 }
 
@@ -249,6 +285,14 @@ impl ScriptOutput {
             .find(|line| !line.is_empty())
             .map(PathBuf::from)
             .ok_or_else(|| anyhow!("The morning-brief command printed no path."))
+    }
+
+    /// The path of a report that the script wrote. Another run holds the lock on exit code 2.
+    fn into_report_path(self) -> Result<PathBuf> {
+        if self.code == Some(BUSY_EXIT_CODE) {
+            return Err(anyhow!(BUSY_TEXT));
+        }
+        self.into_path()
     }
 
     /// The text that the script printed, for example the Standup block of `--standup`.
@@ -280,6 +324,12 @@ impl ScriptOutput {
 /// brief file, so the app and the terminal give the same text. It never writes a brief.
 pub async fn todays_standup() -> Result<String> {
     run_script(&["--standup"]).await?.into_text()
+}
+
+/// Writes the report again with the script, and returns its path. A run takes about one minute
+/// and is a paid Claude call, so only an explicit user command starts it.
+pub async fn write_report(kind: ReportKind) -> Result<PathBuf> {
+    run_script(kind.script_args()).await?.into_report_path()
 }
 
 async fn run_script(args: &'static [&'static str]) -> Result<ScriptOutput> {
