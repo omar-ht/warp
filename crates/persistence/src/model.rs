@@ -591,6 +591,9 @@ pub const GET_STARTED_PANE_KIND: &str = "get_started";
 /// The [`pane_leaves::kind`] value for the morning brief pane.
 pub const MORNING_BRIEF_PANE_KIND: &str = "morning_brief";
 
+/// The [`pane_leaves::kind`] value for the Claude Code sessions pane.
+pub const CLAUDE_SESSIONS_PANE_KIND: &str = "claude_sessions";
+
 /// The [`pane_leaves::kind`] value for AI document panes.
 pub const AI_DOCUMENT_PANE_KIND: &str = "ai_document";
 

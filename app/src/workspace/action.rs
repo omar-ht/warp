@@ -878,6 +878,13 @@ pub enum WorkspaceAction {
     OpenMorningBrief,
     /// Writes the morning brief again and opens its tab.
     RefreshMorningBrief,
+    /// Opens the Claude Code sessions tab, or focuses it when it is open.
+    OpenClaudeSessions,
+    /// Opens a terminal tab in `cwd` and resumes the Claude Code session there.
+    ResumeClaudeSession {
+        cwd: PathBuf,
+        session_id: String,
+    },
     /// Opens or focuses a window scoped to the specified team.
     OpenNewWindowForTeam {
         team_uid: ServerId,
@@ -1010,7 +1017,9 @@ impl WorkspaceAction {
             | SelectTabConfig(_)
             | ToggleVerticalTabsPanel
             | OpenVerticalTabsPanel
-            | OpenMorningBrief => true, // actions that actually change a state of the state of user's
+            | OpenMorningBrief
+            | OpenClaudeSessions
+            | ResumeClaudeSession { .. } => true, // actions that actually change a state of the state of user's
             // workspace would most likely require a save, so that if the app gets
             // restarted, the user can continue working
             AutoupdateFailureLink

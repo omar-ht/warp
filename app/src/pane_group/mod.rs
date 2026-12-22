@@ -198,6 +198,7 @@ mod tests;
 
 pub use pane::ai_document_pane::AIDocumentPane;
 pub use pane::ai_fact_pane::AIFactPane;
+pub use pane::claude_sessions_pane::ClaudeSessionsPane;
 pub use pane::code_diff_pane::CodeDiffPane;
 pub use pane::code_pane::CodePane;
 pub use pane::custom_router_editor_pane::CustomRouterEditorPane;
@@ -2028,6 +2029,17 @@ impl PaneGroup {
                     };
                     Ok((PaneData::new(pane_id), focus))
                 }
+            }
+            LeafContents::ClaudeSessions => {
+                let pane: Box<dyn AnyPaneContent + 'static> =
+                    Box::new(ClaudeSessionsPane::new(ctx));
+                let pane_id = pane.as_pane().id();
+                pane_contents.insert(pane_id, pane);
+                let focus = InitialFocus {
+                    focused_pane: leaf.is_focused.then_some(pane_id),
+                    active_session: None,
+                };
+                Ok((PaneData::new(pane_id), focus))
             }
             LeafContents::MorningBrief => {
                 let pane: Box<dyn AnyPaneContent + 'static> = Box::new(MorningBriefPane::new(ctx));

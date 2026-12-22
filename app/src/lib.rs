@@ -13,6 +13,7 @@ mod banner;
 mod billing;
 mod changelog_model;
 mod chip_configurator;
+mod claude_sessions;
 mod cloud_object;
 mod code;
 mod code_review;
@@ -2008,6 +2009,7 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|_| ExecutionProfileEditorManager::default());
     ctx.add_singleton_model(|_| NetworkLogPaneManager::default());
     ctx.add_singleton_model(|_| morning_brief::MorningBriefModel::default());
+    ctx.add_singleton_model(|_| claude_sessions::ClaudeSessionsModel::default());
     ctx.add_singleton_model(|_| pricing::PricingInfoModel::new());
     ctx.add_singleton_model(ai::pricing_promotion::PricingPromotionState::new);
     ctx.add_singleton_model(|ctx| {
@@ -2244,6 +2246,7 @@ pub(crate) fn initialize_app(
     tips::tip_view::init(ctx);
     launch_configs::init(ctx);
     morning_brief::init(ctx);
+    claude_sessions::init(ctx);
     workflows::init(ctx);
     themes::theme_chooser::init(ctx);
     themes::theme_creator_modal::init(ctx);

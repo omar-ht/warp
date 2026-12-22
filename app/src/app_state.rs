@@ -154,6 +154,8 @@ pub enum LeafContents {
     GetStarted,
     /// The daily morning brief. Stateless: the brief file comes from the `morning-brief` script.
     MorningBrief,
+    /// The list of Claude Code sessions. Stateless: the list comes from `~/.claude/projects`.
+    ClaudeSessions,
 }
 
 #[cfg(feature = "local_fs")]
@@ -189,7 +191,8 @@ impl LeafContents {
             | LeafContents::CodeReview(_)
             | LeafContents::AmbientAgent(_)
             | LeafContents::GetStarted
-            | LeafContents::MorningBrief => true,
+            | LeafContents::MorningBrief
+            | LeafContents::ClaudeSessions => true,
         }
     }
 }

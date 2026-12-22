@@ -2,6 +2,7 @@ pub(crate) mod agent_cli_launch_modal;
 pub(crate) mod auto_handoff_sleep_modal;
 mod build_plan_migration_modal;
 pub(crate) mod chatgpt_plan_modal;
+mod claude_sessions;
 pub(crate) mod cloud_agent_capacity_modal;
 pub(crate) mod codex_modal;
 pub mod conversation_list;
@@ -24612,6 +24613,12 @@ impl TypedActionView for Workspace {
             }
             OpenNetworkLogPane => {
                 self.open_network_log_pane(ctx);
+            }
+            OpenClaudeSessions => {
+                self.open_claude_sessions(ctx);
+            }
+            ResumeClaudeSession { cwd, session_id } => {
+                self.resume_claude_session(cwd.clone(), session_id, ctx);
             }
             OpenMorningBrief => {
                 self.open_morning_brief(ctx);
