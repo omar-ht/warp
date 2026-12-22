@@ -5,7 +5,8 @@
 # local data (git history, GitHub pull requests, Claude Code sessions and the
 # previous brief). Then a headless `claude -p` run reads Jira, Slack and
 # Meetings with read-only tools, and writes the brief. The end-of-day
-# wrap-up (--wrapup) uses the same data and tools with its own prompt.
+# wrap-up (--wrapup) and the weekly summary (--week) use the same data and
+# tools with their own prompts.
 #
 # Usage:
 #   morning-brief            Write today's brief if it does not exist. Print its path.
@@ -14,8 +15,9 @@
 #   morning-brief --path     Print the path of today's brief. Do not write it.
 #   morning-brief --standup  Print the Standup block of today's brief. Do not write it.
 #   morning-brief --wrapup   Write today's end-of-day wrap-up. Each run writes it again. Print its path.
+#   morning-brief --week     Write the summary of the last 7 days. Each run writes it again. Print its path.
 #
-# Add --context or --path to --wrapup to get the prompt or the path of the wrap-up.
+# Add --context or --path to --wrapup or --week to get the prompt or the path of that report.
 #
 # Exit codes: 0 = today's brief exists, 1 = the run failed, 2 = another run is busy.
 # With --standup, exit code 3 means that today's brief or its Standup block does not exist.
@@ -61,6 +63,7 @@ for ARG in "$@"; do
     --path) MODE="path" ;;
     --standup) MODE="standup" ;;
     --wrapup) KIND="wrapup" ;;
+    --week) KIND="week" ;;
     # Print the comment block at the top of this file.
     -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$SCRIPT_PATH"; exit 0 ;;
     *) echo "morning-brief: unknown option '$ARG'. Use --help." >&2; exit 1 ;;
@@ -70,7 +73,7 @@ if [ "$MODE" = "standup" ] && [ "$KIND" != "brief" ]; then
   echo "morning-brief: --standup works only with the brief." >&2
   exit 1
 fi
-# A wrap-up is written on request, so each run writes it again.
+# A wrap-up or a weekly summary is written on request, so each run writes it again.
 [ "$KIND" != "brief" ] && [ "$MODE" = "ensure" ] && MODE="force"
 
 mkdir -p "$OUT_DIR/logs" "$OUT_DIR/.stamps"
@@ -86,6 +89,7 @@ LOG_FILE="$OUT_DIR/logs/$TODAY.log"
 case "$KIND" in
   brief) OUT_FILE="$BRIEF_FILE"; PROMPT_FILE="$SCRIPT_DIR/prompt.md"; KIND_NAME="brief" ;;
   wrapup) OUT_FILE="$OUT_DIR/wrapup-$TODAY.md"; PROMPT_FILE="$SCRIPT_DIR/wrapup.md"; KIND_NAME="wrap-up" ;;
+  week) OUT_FILE="$OUT_DIR/week-$TODAY.md"; PROMPT_FILE="$SCRIPT_DIR/week.md"; KIND_NAME="weekly summary" ;;
 esac
 
 if [ "$MODE" = "path" ]; then echo "$OUT_FILE"; exit 0; fi
@@ -147,6 +151,10 @@ case "$KIND" in
     else
       SINCE_EPOCH="$DAY_START_EPOCH"
     fi
+    ;;
+  week)
+    # The last 7 brief days, today included.
+    SINCE_EPOCH="$(date -j -r "$DAY_START_EPOCH" -v-6d +%s)"
     ;;
 esac
 [ "$SINCE_EPOCH" -lt "$FLOOR_EPOCH" ] && SINCE_EPOCH="$FLOOR_EPOCH"
@@ -227,7 +235,7 @@ build_prompt() {
   git_data="$(collect_git)"
   gh_data="$(collect_gh)"
   # Jira keys of the configured projects that the commits and pull requests name.
-  pattern="$(echo "$JIRA_PROJECTS" | tr -s ', ' '\n\n' | grep -v '^$' | paste -sd '|' -)"
+  pattern="$(echo "$JIRA_PROJECTS" | tr -s ', ' '\n\n' | grep -v '^$' | paste -sd '|' - || true)"
   keys=""
   if [ -n "$pattern" ]; then
     keys="$(printf '%s\n%s\n' "$git_data" "$gh_data" | grep -oE "\\b($pattern)-[0-9]+\\b" | sort -u | paste -sd ',' - | sed 's/,/, /g' || true)"
@@ -268,7 +276,39 @@ build_prompt() {
     wrapup)
       print_report "Today's brief" "$BRIEF_FILE" "There is no brief for today."
       ;;
+    week)
+      print_week_reports
+      ;;
   esac
+}
+
+# Prints the briefs and wrap-ups of the window, oldest first. A brief comes before the wrap-up
+# of its day.
+print_week_reports() {
+  local file name day order found=0
+  echo "## The briefs and wrap-ups of the week"
+  echo
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    found=1
+    echo "File: ${file##*/}"
+    echo
+    echo '````markdown'
+    head -n 120 "$file"
+    echo '````'
+    echo
+  done < <(
+    for file in "$OUT_DIR"/20??-??-??.md "$OUT_DIR"/wrapup-20??-??-??.md; do
+      [ -s "$file" ] || continue
+      name="${file##*/}"
+      day="${name#wrapup-}"
+      day="${day%.md}"
+      if [[ "$day" < "$SINCE_DATE" ]]; then continue; fi
+      if [ "$name" = "$day.md" ]; then order=0; else order=1; fi
+      printf '%s %s %s\n' "$day" "$order" "$file"
+    done | sort | cut -d ' ' -f 3-
+  )
+  [ "$found" = 1 ] || { echo "- There are no briefs or wrap-ups in the window."; echo; }
 }
 
 # Prints a report file as a fenced block under a heading, or a line when the file does not exist.

@@ -32,6 +32,8 @@ const BUSY_TEXT: &str = "Another morning-brief run is busy. Try again in one min
 pub enum ReportKind {
     /// The end-of-day wrap-up (`--wrapup`).
     WrapUp,
+    /// The summary of the last 7 days (`--week`).
+    Week,
 }
 
 impl ReportKind {
@@ -39,6 +41,7 @@ impl ReportKind {
     pub fn name(self) -> &'static str {
         match self {
             ReportKind::WrapUp => "end-of-day wrap-up",
+            ReportKind::Week => "weekly summary",
         }
     }
 
@@ -46,12 +49,14 @@ impl ReportKind {
     pub fn toast_id(self) -> &'static str {
         match self {
             ReportKind::WrapUp => "morning_brief:wrapup",
+            ReportKind::Week => "morning_brief:week",
         }
     }
 
     fn script_args(self) -> &'static [&'static str] {
         match self {
             ReportKind::WrapUp => &["--wrapup"],
+            ReportKind::Week => &["--week"],
         }
     }
 }
@@ -262,6 +267,11 @@ pub fn init(app: &mut AppContext) {
             "workspace:write_wrapup",
             "Write the end-of-day wrap-up",
             WorkspaceAction::WriteMorningReport(ReportKind::WrapUp),
+        ),
+        EditableBinding::new(
+            "workspace:write_week_summary",
+            "Write the weekly summary",
+            WorkspaceAction::WriteMorningReport(ReportKind::Week),
         ),
     ]);
 }
