@@ -417,13 +417,12 @@ impl ContextChipKind {
             }
             Self::GitDiffStats => ChipValue::Text("3 • +10 -2".to_string()),
             Self::GithubPullRequest => ChipValue::Text("PR #123".to_string()),
-            Self::JiraTicket => ChipValue::Text(
-                "https://example.atlassian.net/browse/ABC-123\tABC-123 · In Progress · Fix the login page"
-                    .to_string(),
-            ),
-            Self::PullRequestStatus => ChipValue::Text(
-                "https://github.com/acme/app/pull/42\tPR #42 · checks ✓ · approved".to_string(),
-            ),
+            // The prompt editor shows the sample value as it is, so the
+            // sample has no link part.
+            Self::JiraTicket => {
+                ChipValue::Text("ABC-123 · In Progress · Fix the login page".to_string())
+            }
+            Self::PullRequestStatus => ChipValue::Text("PR #42 · checks ✓ · approved".to_string()),
             Self::VirtualEnvironment => ChipValue::Text("pyenv".to_string()),
             Self::CondaEnvironment => ChipValue::Text("condaenv".to_string()),
             Self::NodeVersion => ChipValue::Text("v18.17.0".to_string()),
