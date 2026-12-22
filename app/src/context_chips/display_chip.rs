@@ -938,7 +938,9 @@ impl DisplayChip {
                 menu: Self::git_branch_menu(&chip_result.on_click_values, ctx),
             },
             ContextChipKind::GithubPullRequest => DisplayChipKind::GithubPullRequest,
-            ContextChipKind::JiraTicket => DisplayChipKind::Link,
+            ContextChipKind::JiraTicket | ContextChipKind::PullRequestStatus => {
+                DisplayChipKind::Link
+            }
             ContextChipKind::WorkingDirectory => {
                 let dir_path = chip_result
                     .value

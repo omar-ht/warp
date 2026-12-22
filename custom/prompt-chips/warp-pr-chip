@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# warp-pr-chip: print the pull request of the current git branch for the Warp
+# "Pull Request Status" prompt chip, with its CI checks and its review state.
+#
+# Output: one line "<url><TAB><text>", for example
+#   https://github.com/acme/app/pull/42<TAB>PR #42 · checks ✓ · approved
+# The script prints nothing when the branch has no pull request, or when gh
+# cannot read it (for example, the active gh account has no access). It always
+# exits 0.
+#
+# It uses the gh CLI and its active account. The result for each repo and
+# branch stays in a cache for CACHE_TTL_SECONDS, so most runs make no call.
+
+set -uo pipefail
+
+CACHE_TTL_SECONDS="${WARP_PR_CHIP_CACHE_TTL:-60}"
+GH_TIMEOUT_SECONDS=6
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/warp-fork/pr"
+
+command -v gh > /dev/null 2>&1 || exit 0
+command -v jq > /dev/null 2>&1 || exit 0
+TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+BRANCH="$(git branch --show-current 2>/dev/null || true)"
+[ -n "$TOP" ] && [ -n "$BRANCH" ] || exit 0
+
+CACHE_FILE="$CACHE_DIR/$(printf '%s\n%s' "$TOP" "$BRANCH" | shasum | cut -c 1-20)"
+NOW="$(date +%s)"
+if [ -f "$CACHE_FILE" ] && [ $(( NOW - $(stat -f %m "$CACHE_FILE") )) -lt "$CACHE_TTL_SECONDS" ]; then
+  LINE="$(cat "$CACHE_FILE")"
+  [ -n "$LINE" ] && printf '%s\n' "$LINE"
+  exit 0
+fi
+
+# perl's alarm stops gh when the network hangs. macOS has no "timeout" command.
+JSON="$(cd "$TOP" && perl -e 'alarm shift; exec @ARGV' "$GH_TIMEOUT_SECONDS" \
+  gh pr view --json number,url,state,isDraft,reviewDecision,statusCheckRollup 2> /dev/null)"
+GH_STATUS=$?
+
+LINE=""
+if [ "$GH_STATUS" -eq 0 ]; then
+  LINE="$(printf '%s' "$JSON" | jq -r '
+    def check_state:
+      if .__typename == "StatusContext" then (.state // "")
+      elif (.status // "") != "COMPLETED" then "PENDING"
+      else (.conclusion // "") end;
+    [(.statusCheckRollup // [])[] | check_state] as $states
+    | (if ($states | length) == 0 then ""
+       elif any($states[]; IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"))
+         then "checks ✗"
+       elif any($states[]; IN("PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", ""))
+         then "checks …"
+       else "checks ✓" end) as $checks
+    | ({"APPROVED": "approved", "CHANGES_REQUESTED": "changes requested",
+        "REVIEW_REQUIRED": "review required"}[.reviewDecision // ""] // "") as $review
+    | (if .state == "MERGED" then "merged" elif .state == "CLOSED" then "closed"
+       elif .isDraft then "draft" else "" end) as $state
+    | select((.url // "") | startswith("https://"))
+    | ([("PR #\(.number)"), $state, $checks, $review] | map(select(. != "")) | join(" · "))
+      as $text
+    | "\(.url)\t\($text)"' 2> /dev/null || true)"
+elif [ "$GH_STATUS" -ne 1 ]; then
+  # A timeout (perl alarm) or another error: show nothing and try again next time.
+  exit 0
+fi
+# gh exits 1 when the branch has no pull request. Cache that empty result too.
+
+mkdir -p "$CACHE_DIR" && printf '%s' "$LINE" > "$CACHE_FILE"
+[ -n "$LINE" ] && printf '%s\n' "$LINE"
+exit 0

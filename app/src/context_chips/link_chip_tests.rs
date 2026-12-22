@@ -56,3 +56,12 @@ fn shown_text_hides_the_url_of_a_link_chip_only() {
     );
     assert_eq!(shown_text(&ContextChipKind::Hostname, value.clone()), value);
 }
+
+#[test]
+fn shown_text_hides_the_url_of_the_pull_request_chip() {
+    let value = "https://github.com/acme/app/pull/42\tPR #42 · checks ✓".to_owned();
+    assert_eq!(
+        shown_text(&ContextChipKind::PullRequestStatus, value),
+        "PR #42 · checks ✓"
+    );
+}

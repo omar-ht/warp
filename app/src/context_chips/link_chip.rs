@@ -20,6 +20,7 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 /// A script that waits longer than this (for example on a slow network) gives no value.
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(8);
 const JIRA_SCRIPT: &str = "warp-jira-chip";
+const PULL_REQUEST_SCRIPT: &str = "warp-pr-chip";
 
 /// A link chip value: the URL to open on a click, and the text to show.
 #[derive(Debug, PartialEq, Eq)]
@@ -47,7 +48,10 @@ pub(crate) fn parse_link_chip_value(value: &str) -> LinkChipValue<'_> {
 }
 
 pub(crate) fn is_link_chip(kind: &ContextChipKind) -> bool {
-    matches!(kind, ContextChipKind::JiraTicket)
+    matches!(
+        kind,
+        ContextChipKind::JiraTicket | ContextChipKind::PullRequestStatus
+    )
 }
 
 /// The text that the prompt shows for a chip value. A link chip shows its text, never its URL.
@@ -63,6 +67,7 @@ pub(crate) fn shown_text(kind: &ContextChipKind, value: String) -> String {
 pub(crate) fn tooltip(kind: &ContextChipKind) -> &'static str {
     match kind {
         ContextChipKind::JiraTicket => "Open the ticket in Jira",
+        ContextChipKind::PullRequestStatus => "Open the pull request",
         _ => "Open the link",
     }
 }
@@ -70,6 +75,7 @@ pub(crate) fn tooltip(kind: &ContextChipKind) -> &'static str {
 pub(crate) fn icon(kind: &ContextChipKind) -> Icon {
     match kind {
         ContextChipKind::JiraTicket => Icon::TaskListBlock,
+        ContextChipKind::PullRequestStatus => Icon::Github,
         _ => Icon::LinkExternal,
     }
 }
@@ -77,6 +83,12 @@ pub(crate) fn icon(kind: &ContextChipKind) -> Icon {
 /// The Jira ticket of the current git branch, from the `warp-jira-chip` script.
 pub(crate) fn jira_ticket_chip() -> ContextChip {
     script_chip("Jira Ticket", JIRA_SCRIPT)
+}
+
+/// The pull request of the current git branch with its CI and review state, from the
+/// `warp-pr-chip` script. The upstream `GithubPullRequest` chip shows only the number.
+pub(crate) fn pull_request_status_chip() -> ContextChip {
+    script_chip("Pull Request Status", PULL_REQUEST_SCRIPT)
 }
 
 fn script_chip(title: &str, script: &str) -> ContextChip {
