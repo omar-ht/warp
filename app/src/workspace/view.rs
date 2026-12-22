@@ -14,6 +14,7 @@ mod git_panel;
 pub mod global_search;
 pub(crate) mod launch_modal;
 pub(crate) mod left_panel;
+mod morning_brief;
 pub(crate) mod onboarding;
 pub(crate) mod openwarp_launch_modal;
 pub(crate) mod orchestration_launch_modal;
@@ -15577,20 +15578,6 @@ impl Workspace {
         });
     }
 
-    /// Focuses the morning brief pane of this window, or opens it in a new tab.
-    pub(crate) fn open_morning_brief(&mut self, ctx: &mut ViewContext<Self>) {
-        if let Some(locator) = MorningBriefModel::as_ref(ctx).find_pane(ctx.window_id()) {
-            self.focus_pane(locator, ctx);
-            return;
-        }
-        let panes_layout = PanesLayout::Snapshot(Box::new(PaneNodeSnapshot::Leaf(LeafSnapshot {
-            is_focused: true,
-            custom_vertical_tabs_title: None,
-            contents: LeafContents::MorningBrief,
-        })));
-        self.add_tab_with_pane_layout(panes_layout, Arc::new(HashMap::new()), None, ctx);
-    }
-
     fn show_handoff_environment_creation_modal(&mut self, ctx: &mut ViewContext<Self>) {
         // Capture the initiating source view now, before async creation begins.
         // If we waited until the Created callback, the user may have switched panes.
@@ -24632,6 +24619,9 @@ impl TypedActionView for Workspace {
                 // starts a normal check, which would hold the single run slot.
                 MorningBriefModel::handle(ctx).update(ctx, |model, ctx| model.check(true, ctx));
                 self.open_morning_brief(ctx);
+            }
+            CopyMorningStandup => {
+                self.copy_morning_standup(ctx);
             }
             FixSettingsWithOz { error_description } => {
                 use crate::ai::skills::SkillManager;

@@ -222,6 +222,11 @@ pub fn init(app: &mut AppContext) {
             "Write the morning brief again",
             WorkspaceAction::RefreshMorningBrief,
         ),
+        EditableBinding::new(
+            "workspace:copy_morning_standup",
+            "Copy the standup from the morning brief",
+            WorkspaceAction::CopyMorningStandup,
+        ),
     ]);
 }
 
@@ -246,6 +251,18 @@ impl ScriptOutput {
             .ok_or_else(|| anyhow!("The morning-brief command printed no path."))
     }
 
+    /// The text that the script printed, for example the Standup block of `--standup`.
+    fn into_text(self) -> Result<String> {
+        if self.code != Some(0) {
+            return Err(anyhow!(self.error_text()));
+        }
+        let text = self.stdout.trim();
+        if text.is_empty() {
+            return Err(anyhow!("The morning-brief command printed no text."));
+        }
+        Ok(text.to_owned())
+    }
+
     fn error_text(&self) -> String {
         let stderr = self.stderr.trim();
         if stderr.is_empty() {
@@ -257,6 +274,12 @@ impl ScriptOutput {
             stderr.to_owned()
         }
     }
+}
+
+/// Gets the Standup block of today's brief from `morning-brief --standup`. The script reads the
+/// brief file, so the app and the terminal give the same text. It never writes a brief.
+pub async fn todays_standup() -> Result<String> {
+    run_script(&["--standup"]).await?.into_text()
 }
 
 async fn run_script(args: &'static [&'static str]) -> Result<ScriptOutput> {

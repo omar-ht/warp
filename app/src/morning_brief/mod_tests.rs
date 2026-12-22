@@ -38,3 +38,24 @@ fn error_text_names_the_exit_code_when_stderr_is_empty() {
         "The morning-brief command exited with code Some(143)."
     );
 }
+
+#[test]
+fn into_text_trims_the_standup_block() {
+    let text = output(Some(0), "\nYesterday: a\nToday: b\nBlockers: none\n\n", "")
+        .into_text()
+        .unwrap();
+    assert_eq!(text, "Yesterday: a\nToday: b\nBlockers: none");
+}
+
+#[test]
+fn into_text_fails_with_the_script_error_text() {
+    let err = output(Some(3), "", "Today's brief has no Standup block.\n")
+        .into_text()
+        .unwrap_err();
+    assert_eq!(err.to_string(), "Today's brief has no Standup block.");
+}
+
+#[test]
+fn into_text_fails_on_empty_output() {
+    assert!(output(Some(0), " \n", "").into_text().is_err());
+}

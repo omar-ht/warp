@@ -11,8 +11,10 @@
 #   morning-brief --force    Write today's brief again.
 #   morning-brief --context  Print the prompt with the local data. Do not call Claude.
 #   morning-brief --path     Print the path of today's brief. Do not write it.
+#   morning-brief --standup  Print the Standup block of today's brief. Do not write it.
 #
 # Exit codes: 0 = today's brief exists, 1 = the run failed, 2 = another run is busy.
+# With --standup, exit code 3 means that today's brief or its Standup block does not exist.
 #
 # Settings: ~/.config/morning-brief/config.sh (see config.example.sh).
 # Written for macOS (BSD date, find and stat) and bash 3.2.
@@ -52,7 +54,8 @@ case "${1:-}" in
   --force) MODE="force" ;;
   --context) MODE="context" ;;
   --path) MODE="path" ;;
-  -h|--help) sed -n '2,18p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  --standup) MODE="standup" ;;
+  -h|--help) sed -n '2,20p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "morning-brief: unknown option '$1'. Use --help." >&2; exit 1 ;;
 esac
 
@@ -66,6 +69,31 @@ ERROR_FILE="$OUT_DIR/.last-error"
 LOG_FILE="$OUT_DIR/logs/$TODAY.log"
 
 if [ "$MODE" = "path" ]; then echo "$BRIEF_FILE"; exit 0; fi
+
+# Print the lines below the "## Standup" heading, up to the next "## " heading.
+# Skip the code fences and the blank lines at the start. "- Nothing." counts as empty.
+if [ "$MODE" = "standup" ]; then
+  if [ ! -s "$BRIEF_FILE" ]; then
+    echo "Today's brief does not exist yet. Open the morning brief first." >&2
+    exit 3
+  fi
+  STANDUP="$(awk '
+    /^## / {
+      if (found) exit
+      if (tolower($0) ~ /^##[ \t]+stand-?up[ \t]*$/) { found = 1; next }
+    }
+    !found { next }
+    /^[ \t]*(```|~~~)/ { next }
+    !started && /^[ \t]*$/ { next }
+    { started = 1; print }
+  ' "$BRIEF_FILE")"
+  if [ -z "$STANDUP" ] || [ "$STANDUP" = "- Nothing." ]; then
+    echo "Today's brief has no Standup block." >&2
+    exit 3
+  fi
+  printf '%s\n' "$STANDUP"
+  exit 0
+fi
 if [ "$MODE" = "ensure" ] && [ -s "$BRIEF_FILE" ]; then echo "$BRIEF_FILE"; exit 0; fi
 
 log() { echo "$(date '+%H:%M:%S') $*" >> "$LOG_FILE"; }

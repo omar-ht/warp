@@ -878,6 +878,8 @@ pub enum WorkspaceAction {
     OpenMorningBrief,
     /// Writes the morning brief again and opens its tab.
     RefreshMorningBrief,
+    /// Copies the Standup block of today's morning brief to the clipboard.
+    CopyMorningStandup,
     /// Opens the Claude Code sessions tab, or focuses it when it is open.
     OpenClaudeSessions,
     /// Opens a terminal tab in `cwd` and resumes the Claude Code session there.
@@ -1224,6 +1226,7 @@ impl WorkspaceAction {
             | OpenCreateAuthSecretModal { .. }
             | OpenNetworkLogPane
             | RefreshMorningBrief
+            | CopyMorningStandup
             | OpenNewWindowForTeam { .. }
             | BrowseTeams
             | ShowTeamSwitcherMenu => false,
