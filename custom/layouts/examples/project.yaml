@@ -1,0 +1,31 @@
+# A sample layout. Copy it to the launch configuration folder of Warp
+# (run `warp-layout path` to see the folder), then change the paths.
+# Open it with `warp-layout project`, or with Cmd+Ctrl+L in Warp.
+name: project
+windows:
+  - active_tab_index: 0
+    tabs:
+      # One tab for each repo. A command under "commands" runs when the tab opens.
+      - title: api
+        color: blue
+        layout:
+          cwd: ~/code/api
+          commands:
+            - exec: git status --short --branch
+      - title: web
+        color: green
+        layout:
+          cwd: ~/code/web
+      # One tab with two panes, for logs.
+      - title: logs
+        color: yellow
+        layout:
+          split_direction: horizontal
+          panes:
+            - cwd: ~/code/api
+              commands:
+                - exec: aws logs tail /ecs/my-service-staging --follow --since 15m
+            - cwd: ~/code/api
+              is_focused: true
+              commands:
+                - exec: aws logs tail /ecs/my-service-prod --follow --since 15m

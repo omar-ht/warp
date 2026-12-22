@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# warp-layout: open, list and make Warp launch configurations ("layouts").
+#
+# A layout is a YAML file in the launch configuration folder of Warp. It opens
+# a fixed set of tabs, for example the API repo, the web repo and a logs tab.
+#
+#   warp-layout                          list the layouts
+#   warp-layout <name>                   open the layout in a new window
+#   warp-layout new <name> DIR[=CMD]...  make a layout with one tab for each DIR
+#   warp-layout edit <name>              open the layout file in $EDITOR
+#   warp-layout path                     print the layout folder
+#
+# DIR=CMD runs CMD in that tab when the layout opens. The tab title is the
+# folder name. Use "new --force" to replace a layout.
+#
+# The script finds the Warp build from __CFBundleIdentifier, which macOS sets
+# for programs that start in a Warp tab. Set WARP_LAYOUT_DIR and
+# WARP_LAYOUT_SCHEME to override the folder and the URL scheme.
+
+set -euo pipefail
+
+prog="warp-layout"
+
+die() {
+  echo "$prog: $*" >&2
+  exit 1
+}
+
+pick_build() {
+  local bundle="${__CFBundleIdentifier:-}"
+  case "$bundle" in
+    *WarpOss*) echo oss ;;
+    *Preview*) echo preview ;;
+    dev.warp.Warp*) echo stable ;;
+    *)
+      if [[ -d "$HOME/.warp-oss" ]]; then echo oss; else echo stable; fi
+      ;;
+  esac
+}
+
+BUILD="$(pick_build)"
+case "$BUILD" in
+  oss) default_dir="$HOME/.warp-oss" default_scheme="warposs" ;;
+  preview) default_dir="$HOME/.warp-preview" default_scheme="warppreview" ;;
+  *) default_dir="$HOME/.warp" default_scheme="warp" ;;
+esac
+LAYOUT_DIR="${WARP_LAYOUT_DIR:-$default_dir/launch_configurations}"
+SCHEME="${WARP_LAYOUT_SCHEME:-$default_scheme}"
+
+usage() {
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# Prints the value of the top-level "name:" key of a layout file.
+layout_name() {
+  sed -n 's/^name:[[:space:]]*//p' "$1" | head -n 1 |
+    sed -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/' -e "s/''/'/g"
+}
+
+layout_files() {
+  [[ -d "$LAYOUT_DIR" ]] || return 0
+  find "$LAYOUT_DIR" -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) | sort
+}
+
+lower() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+# Prints the file of the layout with this name (case is ignored, like Warp).
+find_layout() {
+  local want file
+  want="$(lower "$1")"
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    if [[ "$(lower "$(layout_name "$file")")" == "$want" ]]; then
+      echo "$file"
+      return 0
+    fi
+  done < <(layout_files)
+  return 1
+}
+
+urlencode() {
+  local s="$1" out="" c i
+  for ((i = 0; i < ${#s}; i++)); do
+    c="${s:i:1}"
+    case "$c" in
+      [a-zA-Z0-9._~-]) out+="$c" ;;
+      *) out+="$(printf '%%%02X' "'$c")" ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
+# Quotes a value for YAML in single quotes.
+yaml_quote() {
+  local q="'"
+  printf "'%s'" "${1//$q/$q$q}"
+}
+
+cmd_list() {
+  local file count=0
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    printf '%s\t%s\n' "$(layout_name "$file")" "$(basename "$file")"
+    count=$((count + 1))
+  done < <(layout_files)
+  if [[ "$count" -eq 0 ]]; then
+    echo "No layouts in $LAYOUT_DIR."
+    echo "Make one with: $prog new <name> DIR[=CMD]..."
+  fi
+}
+
+cmd_open() {
+  local name="$1"
+  find_layout "$name" >/dev/null ||
+    die "no layout with the name \"$name\" in $LAYOUT_DIR. Run \"$prog\" to see the list."
+  open "$SCHEME://launch/$(urlencode "$name")"
+}
+
+cmd_new() {
+  local force=0
+  if [[ "${1:-}" == "--force" ]]; then
+    force=1
+    shift
+  fi
+  [[ $# -ge 2 ]] || die "usage: $prog new [--force] <name> DIR[=CMD]..."
+  local name="$1"
+  shift
+  [[ "$name" =~ ^[A-Za-z0-9._\ -]+$ ]] ||
+    die "use only letters, digits, spaces, \".\", \"_\" and \"-\" in the name."
+
+  local file existing
+  file="$LAYOUT_DIR/$(printf '%s' "$name" | tr ' ' '-').yaml"
+  if existing="$(find_layout "$name")"; then
+    [[ "$force" -eq 1 ]] || die "the layout \"$name\" exists ($existing). Use --force to replace it."
+    file="$existing"
+  elif [[ -e "$file" && "$force" -ne 1 ]]; then
+    die "$file exists. Use --force to replace it."
+  fi
+
+  local yaml arg dir run title
+  yaml="# Made by $prog. Edit this file as you like.
+name: $(yaml_quote "$name")
+windows:
+  - tabs:"
+  for arg in "$@"; do
+    dir="${arg%%=*}"
+    run=""
+    [[ "$arg" == *=* ]] && run="${arg#*=}"
+    dir="${dir/#\~/$HOME}"
+    [[ -d "$dir" ]] || die "the folder $dir does not exist."
+    dir="$(cd "$dir" && pwd -P)"
+    title="$(basename "$dir")"
+    yaml+="
+      - title: $(yaml_quote "$title")
+        layout:
+          cwd: $(yaml_quote "$dir")"
+    if [[ -n "$run" ]]; then
+      yaml+="
+          commands:
+            - exec: $(yaml_quote "$run")"
+    fi
+  done
+
+  mkdir -p "$LAYOUT_DIR"
+  printf '%s\n' "$yaml" >"$file"
+  echo "Wrote $file"
+  echo "Open it with: $prog $(printf '%q' "$name")"
+}
+
+cmd_edit() {
+  local file
+  file="$(find_layout "$1")" || die "no layout with the name \"$1\"."
+  "${EDITOR:-vi}" "$file"
+}
+
+case "${1:-list}" in
+  -h | --help | help) usage ;;
+  list | ls) cmd_list ;;
+  path | dir) echo "$LAYOUT_DIR" ;;
+  new)
+    shift
+    cmd_new "$@"
+    ;;
+  edit)
+    [[ $# -eq 2 ]] || die "usage: $prog edit <name>"
+    cmd_edit "$2"
+    ;;
+  open)
+    [[ $# -eq 2 ]] || die "usage: $prog open <name>"
+    cmd_open "$2"
+    ;;
+  *)
+    [[ $# -eq 1 ]] || die "usage: $prog <name>. Run \"$prog --help\" for help."
+    cmd_open "$1"
+    ;;
+esac
