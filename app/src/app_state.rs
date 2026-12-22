@@ -152,6 +152,8 @@ pub enum LeafContents {
     NetworkLog,
     /// A new first-time user experience which prioritizes choosing a coding repository.
     GetStarted,
+    /// The daily morning brief. Stateless: the brief file comes from the `morning-brief` script.
+    MorningBrief,
 }
 
 #[cfg(feature = "local_fs")]
@@ -186,7 +188,8 @@ impl LeafContents {
             | LeafContents::ExecutionProfileEditor
             | LeafContents::CodeReview(_)
             | LeafContents::AmbientAgent(_)
-            | LeafContents::GetStarted => true,
+            | LeafContents::GetStarted
+            | LeafContents::MorningBrief => true,
         }
     }
 }

@@ -1,0 +1,40 @@
+use std::path::PathBuf;
+
+use super::ScriptOutput;
+
+fn output(code: Option<i32>, stdout: &str, stderr: &str) -> ScriptOutput {
+    ScriptOutput {
+        code,
+        stdout: stdout.to_owned(),
+        stderr: stderr.to_owned(),
+    }
+}
+
+#[test]
+fn into_path_uses_the_last_non_empty_line() {
+    let path = output(Some(0), "progress\n/tmp/brief/2026-12-22.md\n\n", "")
+        .into_path()
+        .unwrap();
+    assert_eq!(path, PathBuf::from("/tmp/brief/2026-12-22.md"));
+}
+
+#[test]
+fn into_path_fails_on_empty_output() {
+    assert!(output(Some(0), "\n  \n", "").into_path().is_err());
+}
+
+#[test]
+fn into_path_fails_with_the_script_error_text() {
+    let err = output(Some(1), "", "morning-brief: claude returned no brief.\n")
+        .into_path()
+        .unwrap_err();
+    assert_eq!(err.to_string(), "morning-brief: claude returned no brief.");
+}
+
+#[test]
+fn error_text_names_the_exit_code_when_stderr_is_empty() {
+    assert_eq!(
+        output(Some(143), "", "").error_text(),
+        "The morning-brief command exited with code Some(143)."
+    );
+}

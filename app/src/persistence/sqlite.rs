@@ -49,11 +49,11 @@ use persistence::model::{
     self, AI_DOCUMENT_PANE_KIND, AI_FACT_PANE_KIND, AMBIENT_AGENT_PANE_KIND, ActiveMCPServer,
     CODE_PANE_KIND, CODE_REVIEW_PANE_KIND, CurrentUserInformation, ENV_VAR_COLLECTION_PANE_KIND,
     EXECUTION_PROFILE_EDITOR_PANE_KIND, GET_STARTED_PANE_KIND, MCP_SERVER_PANE_KIND,
-    MCPEnvironmentVariables, NOTEBOOK_PANE_KIND, NewActiveMCPServer, NewApp, NewCommand,
-    NewPersistedObjectAction, NewServerExperiment, NewTab, NewTabGroup, NewTeam, NewTeamSettings,
-    NewWindow, NewWorkspace, NewWorkspaceMetadata, NewWorkspaceTeam, Project, ProjectRules,
-    SETTINGS_PANE_KIND, TERMINAL_PANE_KIND, Tab, TabGroup, UserProfile, WORKFLOW_PANE_KIND, Window,
-    WorkspaceMetadata as WorkspaceMetadataModel,
+    MCPEnvironmentVariables, MORNING_BRIEF_PANE_KIND, NOTEBOOK_PANE_KIND, NewActiveMCPServer,
+    NewApp, NewCommand, NewPersistedObjectAction, NewServerExperiment, NewTab, NewTabGroup,
+    NewTeam, NewTeamSettings, NewWindow, NewWorkspace, NewWorkspaceMetadata, NewWorkspaceTeam,
+    Project, ProjectRules, SETTINGS_PANE_KIND, TERMINAL_PANE_KIND, Tab, TabGroup, UserProfile,
+    WORKFLOW_PANE_KIND, Window, WorkspaceMetadata as WorkspaceMetadataModel,
 };
 use uuid::Uuid;
 use warp_core::ui::theme::AnsiColorIdentifier;
@@ -1204,6 +1204,7 @@ fn save_pane_state(
             EXECUTION_PROFILE_EDITOR_PANE_KIND
         }
         LeafContents::GetStarted => GET_STARTED_PANE_KIND,
+        LeafContents::MorningBrief => MORNING_BRIEF_PANE_KIND,
         LeafContents::AIDocument(_) => AI_DOCUMENT_PANE_KIND,
         LeafContents::EnvironmentManagement(_) | LeafContents::NetworkLog => {
             // These pane types are filtered out before this function is
@@ -1399,7 +1400,7 @@ fn save_pane_state(
         LeafContents::ExecutionProfileEditor | LeafContents::CustomRouterEditor => {
             // Editor panes: no pane-specific data to save.
         }
-        LeafContents::GetStarted => {
+        LeafContents::GetStarted | LeafContents::MorningBrief => {
             // Stateless
         }
         LeafContents::AIDocument(ai_document_snapshot) => match ai_document_snapshot {
@@ -2387,6 +2388,7 @@ fn read_node(conn: &mut SqliteConnection, node: model::PaneNode) -> Result<PaneN
                     }
                 }
                 GET_STARTED_PANE_KIND => LeafContents::GetStarted,
+                MORNING_BRIEF_PANE_KIND => LeafContents::MorningBrief,
                 AI_DOCUMENT_PANE_KIND => {
                     let ai_document_pane = schema::ai_document_panes::dsl::ai_document_panes
                         .find(node.id)

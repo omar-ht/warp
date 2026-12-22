@@ -301,6 +301,7 @@ use crate::menu::{
     MenuVariant,
 };
 use crate::modal::{Modal, ModalEvent, ModalViewState};
+use crate::morning_brief::MorningBriefModel;
 use crate::network::{NetworkStatus, NetworkStatusEvent};
 use crate::notebooks::manager::{NotebookManager, NotebookSource};
 use crate::notification::NotificationContext;
@@ -15574,6 +15575,20 @@ impl Workspace {
         });
     }
 
+    /// Focuses the morning brief pane of this window, or opens it in a new tab.
+    pub(crate) fn open_morning_brief(&mut self, ctx: &mut ViewContext<Self>) {
+        if let Some(locator) = MorningBriefModel::as_ref(ctx).find_pane(ctx.window_id()) {
+            self.focus_pane(locator, ctx);
+            return;
+        }
+        let panes_layout = PanesLayout::Snapshot(Box::new(PaneNodeSnapshot::Leaf(LeafSnapshot {
+            is_focused: true,
+            custom_vertical_tabs_title: None,
+            contents: LeafContents::MorningBrief,
+        })));
+        self.add_tab_with_pane_layout(panes_layout, Arc::new(HashMap::new()), None, ctx);
+    }
+
     fn show_handoff_environment_creation_modal(&mut self, ctx: &mut ViewContext<Self>) {
         // Capture the initiating source view now, before async creation begins.
         // If we waited until the Created callback, the user may have switched panes.
@@ -24597,6 +24612,15 @@ impl TypedActionView for Workspace {
             }
             OpenNetworkLogPane => {
                 self.open_network_log_pane(ctx);
+            }
+            OpenMorningBrief => {
+                self.open_morning_brief(ctx);
+            }
+            RefreshMorningBrief => {
+                // Start the forced run first. Opening the tab focuses the pane, and that focus
+                // starts a normal check, which would hold the single run slot.
+                MorningBriefModel::handle(ctx).update(ctx, |model, ctx| model.check(true, ctx));
+                self.open_morning_brief(ctx);
             }
             FixSettingsWithOz { error_description } => {
                 use crate::ai::skills::SkillManager;

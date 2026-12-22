@@ -22,6 +22,7 @@ pub(super) mod get_started_pane;
 pub(super) mod get_started_view;
 #[cfg(not(target_family = "wasm"))]
 pub(super) mod local_harness_launch;
+pub(super) mod morning_brief_pane;
 pub(super) mod network_log_pane;
 pub(super) mod notebook_pane;
 pub(super) mod settings_pane;
@@ -146,6 +147,7 @@ pub(crate) enum IPaneType {
     ExecutionProfileEditor,
     GetStarted,
     NetworkLog,
+    MorningBrief,
     DeferredPlaceholder,
     /// A pane type only for tests.
     #[cfg(test)]
@@ -170,6 +172,7 @@ impl Display for IPaneType {
             IPaneType::ExecutionProfileEditor => write!(f, "Execution Profile Editor"),
             IPaneType::GetStarted => write!(f, "GetStarted"),
             IPaneType::NetworkLog => write!(f, "Network Log"),
+            IPaneType::MorningBrief => write!(f, "Morning Brief"),
             IPaneType::DeferredPlaceholder => write!(f, "Placeholder"),
             #[cfg(test)]
             IPaneType::Dummy => write!(f, "Dummy"),
@@ -200,6 +203,11 @@ impl PaneId {
     /// Creates a [`PaneId`] from a [`ViewContext<PaneView<FileNotebookView>>`]
     pub fn from_file_pane_ctx(ctx: &ViewContext<PaneView<FileNotebookView>>) -> Self {
         Self::new_from_ctx(IPaneType::File, ctx)
+    }
+
+    /// Creates a morning brief [`PaneId`] from a [`ViewContext<PaneView<FileNotebookView>>`]
+    pub fn from_morning_brief_pane_ctx(ctx: &ViewContext<PaneView<FileNotebookView>>) -> Self {
+        Self::new_from_ctx(IPaneType::MorningBrief, ctx)
     }
 
     /// Creates a [`PaneId`] from a [`ViewContext<PaneView<NotebookView>>`]
@@ -291,6 +299,13 @@ impl PaneId {
     /// Creates a [`PaneId`] from a [`PaneView<FileNotebookView>`] entity ID.
     pub fn from_file_pane_view(file_pane_view: &ViewHandle<PaneView<FileNotebookView>>) -> Self {
         Self::new(IPaneType::File, file_pane_view)
+    }
+
+    /// Creates a morning brief [`PaneId`] from a [`PaneView<FileNotebookView>`] entity ID.
+    pub fn from_morning_brief_pane_view(
+        morning_brief_pane_view: &ViewHandle<PaneView<FileNotebookView>>,
+    ) -> Self {
+        Self::new(IPaneType::MorningBrief, morning_brief_pane_view)
     }
 
     /// Creates a [`PaneId`] from a [`PaneView<TextView>`] entity ID.
@@ -456,7 +471,7 @@ impl PaneId {
             IPaneType::Notebook => {
                 ChildView::<PaneView<NotebookView>>::with_id(self.0.pane_view_id).finish()
             }
-            IPaneType::File => {
+            IPaneType::File | IPaneType::MorningBrief => {
                 ChildView::<PaneView<FileNotebookView>>::with_id(self.0.pane_view_id).finish()
             }
             IPaneType::Code => {

@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+# morning-brief: write a daily work brief as a markdown file.
+#
+# The brief covers the time since the previous brief. The script collects
+# local data (git history, GitHub pull requests, Claude Code sessions and the
+# previous brief). Then a headless `claude -p` run reads Jira, Slack and
+# Meetings with read-only tools, and writes the brief.
+#
+# Usage:
+#   morning-brief            Write today's brief if it does not exist. Print its path.
+#   morning-brief --force    Write today's brief again.
+#   morning-brief --context  Print the prompt with the local data. Do not call Claude.
+#   morning-brief --path     Print the path of today's brief. Do not write it.
+#
+# Exit codes: 0 = today's brief exists, 1 = the run failed, 2 = another run is busy.
+#
+# Settings: ~/.config/morning-brief/config.sh (see config.example.sh).
+# Written for macOS (BSD date, find and stat) and bash 3.2.
+
+set -euo pipefail
+
+# A GUI app (for example Warp started from Finder) gives only the minimal
+# launchd PATH. Add the usual tool folders, so that claude, gh and git work.
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
+
+# ---------- Settings (the config file can change each of these) ----------
+CONFIG_FILE="${MORNING_BRIEF_CONFIG:-$HOME/.config/morning-brief/config.sh}"
+OUT_DIR="$HOME/.local/share/morning-brief"
+REPO_ROOTS="$HOME/code"            # Folders with git repos. The script scans each repo directly below them.
+GIT_AUTHOR_PATTERN="$(git config --global user.email 2>/dev/null || true)"
+JIRA_SITE=""                       # For example: example.atlassian.net
+JIRA_CLOUD_ID=""
+JIRA_PROJECTS=""                   # For example: "VER" or "VER, OPS"
+SLACK_USER_ID=""
+SLACK_CHANNELS=""                  # For example: "C0123:tech C0456:team-x"
+GH_ENABLED=1
+CLAUDE_BIN="${MORNING_BRIEF_CLAUDE_BIN:-claude}"
+CLAUDE_MODEL="sonnet"
+CLAUDE_TIMEOUT_SECONDS=600
+MAX_LOOKBACK_DAYS=7
+DAY_START_HOUR=5                   # A new brief day starts at this hour, so work after midnight counts for the day before.
+EXTRA_ALLOWED_TOOLS=""             # Comma-separated. For example, Google Calendar read tools.
+# shellcheck source=/dev/null
+[ -f "$CONFIG_FILE" ] && . "$CONFIG_FILE"
+
+MODE="ensure"
+case "${1:-}" in
+  "") ;;
+  --force) MODE="force" ;;
+  --context) MODE="context" ;;
+  --path) MODE="path" ;;
+  -h|--help) sed -n '2,18p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "morning-brief: unknown option '$1'. Use --help." >&2; exit 1 ;;
+esac
+
+mkdir -p "$OUT_DIR/logs" "$OUT_DIR/.stamps"
+NOW_EPOCH="$(date +%s)"
+# The brief day: before DAY_START_HOUR, it is still the day before.
+TODAY="$(date -r $(( NOW_EPOCH - DAY_START_HOUR * 3600 )) +%Y-%m-%d)"
+BRIEF_FILE="$OUT_DIR/$TODAY.md"
+LOCK_DIR="$OUT_DIR/.lock"
+ERROR_FILE="$OUT_DIR/.last-error"
+LOG_FILE="$OUT_DIR/logs/$TODAY.log"
+
+if [ "$MODE" = "path" ]; then echo "$BRIEF_FILE"; exit 0; fi
+if [ "$MODE" = "ensure" ] && [ -s "$BRIEF_FILE" ]; then echo "$BRIEF_FILE"; exit 0; fi
+
+log() { echo "$(date '+%H:%M:%S') $*" >> "$LOG_FILE"; }
+
+# ---------- Window start ----------
+# The window starts when the first run for the previous brief started. The
+# stamp file keeps that time, so a later --force run does not move it.
+# Without a previous brief, the window starts at 00:00 on the previous
+# workday (Monday to Friday).
+FLOOR_EPOCH=$(( NOW_EPOCH - MAX_LOOKBACK_DAYS * 86400 ))
+PREV_BRIEF="$( (ls -1 "$OUT_DIR"/20??-??-??.md 2>/dev/null || true) | grep -v "/$TODAY.md\$" | sort | tail -n 1 || true)"
+PREV_DAY="$(basename "${PREV_BRIEF:-none}" .md)"
+if [ -n "$PREV_BRIEF" ] && [ -s "$OUT_DIR/.stamps/$PREV_DAY" ]; then
+  SINCE_EPOCH="$(cat "$OUT_DIR/.stamps/$PREV_DAY")"
+elif [ -n "$PREV_BRIEF" ]; then
+  SINCE_EPOCH="$(stat -f %m "$PREV_BRIEF")"
+else
+  BRIEF_DAY_EPOCH=$(( NOW_EPOCH - DAY_START_HOUR * 3600 ))
+  case "$(date -r "$BRIEF_DAY_EPOCH" +%u)" in 1) BACK=3 ;; 7) BACK=2 ;; *) BACK=1 ;; esac
+  SINCE_EPOCH="$(date -j -r "$BRIEF_DAY_EPOCH" -v-"${BACK}"d -v0H -v0M -v0S +%s)"
+fi
+[ "$SINCE_EPOCH" -lt "$FLOOR_EPOCH" ] && SINCE_EPOCH="$FLOOR_EPOCH"
+SINCE_ISO="$(date -r "$SINCE_EPOCH" '+%Y-%m-%d %H:%M')"
+SINCE_HUMAN="$(date -r "$SINCE_EPOCH" '+%A %d %B %Y, %H:%M')"
+SINCE_DATE="$(date -r "$SINCE_EPOCH" '+%Y-%m-%d')"
+# Slack "after:" does not include the given day, so use the day before.
+SLACK_AFTER="$(date -r "$SINCE_EPOCH" -v-1d '+%Y-%m-%d')"
+
+# ---------- Local data ----------
+collect_git() {
+  local root repo name log dirty branch last_reflog found=0 seen
+  # Two clones of one repo share commit hashes. Show each commit only once.
+  seen="$(mktemp "${TMPDIR:-/tmp}/morning-brief-seen.XXXXXX")"
+  for root in $REPO_ROOTS; do
+    [ -d "$root" ] || continue
+    for repo in "$root"/*/; do
+      repo="${repo%/}"
+      [ -d "$repo/.git" ] || continue
+      name="${repo##*/}"
+      log="$(git -C "$repo" log --all --no-merges --source -i --author="$GIT_AUTHOR_PATTERN" \
+        --since="$SINCE_ISO" --format='- %H|%h %ad (%S) %s' --date=format:'%a %H:%M' 2>/dev/null \
+        | sed -e 's#(refs/heads/#(#' -e 's#(refs/remotes/#(#' -e 's#(refs/tags/#(tag #' \
+        | awk -v seen="$seen" 'BEGIN { while ((getline h < seen) > 0) s[h] = 1; close(seen) }
+            { split($2, p, "|"); if (p[1] in s) next; print p[1] >> seen; sub(/[0-9a-f]+\|/, ""); print }' \
+        | head -n 40 || true)"
+      last_reflog="$(git -C "$repo" log -g -1 --format=%ct 2>/dev/null || echo 0)"
+      [ -z "$last_reflog" ] && last_reflog=0
+      if [ -z "$log" ] && [ "$last_reflog" -lt "$SINCE_EPOCH" ]; then continue; fi
+      found=1
+      branch="$(git -C "$repo" branch --show-current 2>/dev/null || true)"
+      dirty="$(git -C "$repo" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+      echo "### $name (current branch: ${branch:-detached HEAD}, uncommitted files: $dirty)"
+      if [ -n "$log" ]; then echo "$log"; else echo "- No new commits by me. The repo had a checkout or other git activity."; fi
+      echo
+    done
+  done
+  rm -f "$seen"
+  [ "$found" = 1 ] || echo "- No git activity in the window."
+}
+
+collect_gh() {
+  if [ "$GH_ENABLED" != 1 ] || ! command -v gh >/dev/null 2>&1; then
+    echo "- GitHub data is off or gh is not installed."
+    return
+  fi
+  local fmt='.[] | "- \(.repository.nameWithOwner)#\(.number) \(.title)\(if .isDraft then " (draft)" else "" end), updated \(.updatedAt[0:10]): \(.url)"'
+  echo "### My open pull requests"
+  gh search prs --author=@me --state=open --limit 30 --json repository,number,title,url,updatedAt,isDraft --jq "$fmt" 2>&1 || echo "- The search failed."
+  echo
+  echo "### Open pull requests that wait for my review"
+  gh search prs --review-requested=@me --state=open --limit 30 --json repository,number,title,url,updatedAt,isDraft --jq "$fmt" 2>&1 || echo "- The search failed."
+  echo
+  echo "### My pull requests merged on or after $SINCE_DATE"
+  gh search prs --author=@me --merged-at=">=$SINCE_DATE" --limit 30 --json repository,number,title,url,updatedAt,isDraft --jq "$fmt" 2>&1 || echo "- The search failed."
+}
+
+collect_sessions() {
+  local f cwd branch title found=0 last
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    title="$(grep '"type":"ai-title"' "$f" 2>/dev/null | tail -n 1 | jq -r '.aiTitle // empty' 2>/dev/null || true)"
+    cwd="$(grep -m 1 '"cwd":' "$f" 2>/dev/null | jq -r '.cwd // empty' 2>/dev/null || true)"
+    branch="$(grep '"gitBranch":' "$f" 2>/dev/null | tail -n 1 | jq -r '.gitBranch // empty' 2>/dev/null || true)"
+    # Skip headless runs in temporary folders (scripts and tests).
+    case "$cwd" in /tmp/*|/private/tmp/*|/private/var/*|/var/folders/*) continue ;; esac
+    last="$(date -r "$(stat -f %m "$f")" '+%a %H:%M')"
+    [ -n "$title" ] || title="(no title)"
+    echo "- ${cwd:-unknown folder} [${branch:-no branch}], last active $last: $title"
+    found=1
+  done < <(find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newermt "$SINCE_ISO" \
+            -not -path '*claude-mem*' -not -path '*morning-brief*' 2>/dev/null | sort)
+  [ "$found" = 1 ] || echo "- No Claude Code sessions in the window."
+}
+
+build_prompt() {
+  local git_data gh_data keys pattern
+  git_data="$(collect_git)"
+  gh_data="$(collect_gh)"
+  # Jira keys of the configured projects that the commits and pull requests name.
+  pattern="$(echo "$JIRA_PROJECTS" | tr -s ', ' '\n\n' | grep -v '^$' | paste -sd '|' -)"
+  keys=""
+  if [ -n "$pattern" ]; then
+    keys="$(printf '%s\n%s\n' "$git_data" "$gh_data" | grep -oE "\\b($pattern)-[0-9]+\\b" | sort -u | paste -sd ',' - | sed 's/,/, /g' || true)"
+  fi
+
+  cat "$SCRIPT_DIR/prompt.md"
+  echo
+  echo "## Settings"
+  echo
+  echo "- Now: $(date '+%A %d %B %Y, %H:%M %Z')."
+  echo "- Window start: $SINCE_HUMAN (local time). Report on everything after this time."
+  echo "- Jira: site $JIRA_SITE, cloudId $JIRA_CLOUD_ID, projects: $JIRA_PROJECTS."
+  echo "- Jira date for JQL: \"$SINCE_ISO\"."
+  echo "- Jira keys in my commits and pull requests: ${keys:-none}."
+  echo "- Slack: my user ID is $SLACK_USER_ID. Channels (ID:name): $SLACK_CHANNELS."
+  echo "- Slack \`oldest\` value for slack_read_channel: $SINCE_EPOCH."
+  echo "- Slack search date filter: after:$SLACK_AFTER"
+  echo
+  echo "## Local data"
+  echo
+  echo "### Git commits by me, by repo"
+  echo
+  echo "$git_data"
+  echo
+  echo "## GitHub pull requests"
+  echo
+  echo "$gh_data"
+  echo
+  echo "## My Claude Code sessions in the window"
+  echo
+  collect_sessions
+  echo
+  echo "## The previous brief"
+  echo
+  if [ -n "$PREV_BRIEF" ]; then
+    echo "File: ${PREV_BRIEF##*/}"
+    echo
+    echo '````markdown'
+    head -n 200 "$PREV_BRIEF"
+    echo '````'
+  else
+    echo "- There is no previous brief."
+  fi
+}
+
+if [ "$MODE" = "context" ]; then build_prompt; exit 0; fi
+
+# ---------- Lock ----------
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  # Remove a lock that is older than 20 minutes. A crashed run leaves it behind.
+  if [ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +20 2>/dev/null)" ]; then
+    rm -rf "$LOCK_DIR"; mkdir "$LOCK_DIR"
+  else
+    echo "morning-brief: another run is busy ($LOCK_DIR)." >&2
+    exit 2
+  fi
+fi
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/morning-brief.XXXXXX")"
+cleanup() { rm -rf "$LOCK_DIR" "$WORK_DIR"; }
+trap cleanup EXIT
+
+fail() {
+  { echo "$(date '+%Y-%m-%d %H:%M') $*"; [ -f "$WORK_DIR/stderr.log" ] && tail -n 20 "$WORK_DIR/stderr.log"; } > "$ERROR_FILE"
+  log "FAILED: $*"
+  echo "morning-brief: $*" >&2
+  exit 1
+}
+
+log "start: mode=$MODE window_start='$SINCE_ISO' model=$CLAUDE_MODEL"
+build_prompt > "$WORK_DIR/prompt.md"
+log "prompt: $(wc -c < "$WORK_DIR/prompt.md" | tr -d ' ') bytes"
+
+# Read-only tools. Deny rules win over every allow rule and every permission mode.
+ALLOWED="mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql,mcp__claude_ai_Atlassian__getJiraIssue"
+ALLOWED="$ALLOWED,mcp__claude_ai_Atlassian__atlassianUserInfo"
+ALLOWED="$ALLOWED,mcp__claude_ai_Slack__slack_read_channel,mcp__claude_ai_Slack__slack_read_thread"
+ALLOWED="$ALLOWED,mcp__claude_ai_Slack__slack_search_public_and_private,mcp__claude_ai_Slack__slack_read_user_profile"
+ALLOWED="$ALLOWED,mcp__claude_ai_Meetings__list_meetings,mcp__claude_ai_Meetings__get_meeting"
+ALLOWED="$ALLOWED,mcp__claude_ai_Meetings__get_meeting_action_items"
+[ -n "$EXTRA_ALLOWED_TOOLS" ] && ALLOWED="$ALLOWED,$EXTRA_ALLOWED_TOOLS"
+DENIED="Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Agent"
+DENIED="$DENIED,mcp__claude_ai_Slack__slack_send_message,mcp__claude_ai_Slack__slack_send_message_draft"
+DENIED="$DENIED,mcp__claude_ai_Slack__slack_schedule_message,mcp__claude_ai_Slack__slack_add_reaction"
+DENIED="$DENIED,mcp__claude_ai_Slack__slack_create_canvas,mcp__claude_ai_Slack__slack_update_canvas"
+DENIED="$DENIED,mcp__claude_ai_Slack__slack_create_conversation"
+DENIED="$DENIED,mcp__claude_ai_Atlassian__createJiraIssue,mcp__claude_ai_Atlassian__editJiraIssue"
+DENIED="$DENIED,mcp__claude_ai_Atlassian__transitionJiraIssue,mcp__claude_ai_Atlassian__addOrEditJiraIssueComment"
+DENIED="$DENIED,mcp__claude_ai_Atlassian__executeWrite,mcp__claude_ai_Atlassian__executeDestructive"
+DENIED="$DENIED,mcp__claude_ai_Atlassian__createConfluenceContent,mcp__claude_ai_Atlassian__updateConfluenceContent"
+DENIED="$DENIED,mcp__claude_ai_Atlassian__addGraphContext"
+
+# Run from the output folder, so no project CLAUDE.md loads.
+# exec makes CLAUDE_PID the claude process itself, so the watchdog stops claude and not a subshell.
+(
+  cd "$OUT_DIR"
+  exec "$CLAUDE_BIN" -p --model "$CLAUDE_MODEL" --permission-mode default \
+    --allowedTools "$ALLOWED" --disallowedTools "$DENIED" --output-format text \
+    < "$WORK_DIR/prompt.md" > "$WORK_DIR/brief.md" 2> "$WORK_DIR/stderr.log"
+) &
+CLAUDE_PID=$!
+# The watchdog must not hold the caller's stdout or stderr: the app reads them to the end, so an
+# open pipe makes the app wait. Its sleep must also stop with it.
+(
+  exec < /dev/null > /dev/null 2>&1
+  trap 'kill "$SLEEP_PID" 2>/dev/null; exit 0' TERM
+  sleep "$CLAUDE_TIMEOUT_SECONDS" &
+  SLEEP_PID=$!
+  wait "$SLEEP_PID" && kill "$CLAUDE_PID" 2>/dev/null
+) &
+WATCHDOG_PID=$!
+CLAUDE_STATUS=0
+wait "$CLAUDE_PID" 2> /dev/null || CLAUDE_STATUS=$?
+kill "$WATCHDOG_PID" 2>/dev/null || true
+wait "$WATCHDOG_PID" 2>/dev/null || true
+
+[ "$CLAUDE_STATUS" -eq 0 ] || fail "claude exited with status $CLAUDE_STATUS (a timeout gives 143)."
+# Remove any text before the first heading.
+awk 'found || /^# /{found=1; print}' "$WORK_DIR/brief.md" > "$WORK_DIR/brief.clean.md"
+[ "$(wc -l < "$WORK_DIR/brief.clean.md" | tr -d ' ')" -ge 5 ] || fail "claude returned no brief. See $LOG_FILE."
+
+mv "$WORK_DIR/brief.clean.md" "$BRIEF_FILE"
+ln -sf "$BRIEF_FILE" "$OUT_DIR/latest.md"
+# Keep the start time of the first run of the day. The next brief starts its window here.
+[ -s "$OUT_DIR/.stamps/$TODAY" ] || echo "$NOW_EPOCH" > "$OUT_DIR/.stamps/$TODAY"
+rm -f "$ERROR_FILE"
+log "done: $BRIEF_FILE"
+echo "$BRIEF_FILE"

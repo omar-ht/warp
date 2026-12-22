@@ -588,6 +588,9 @@ pub const EXECUTION_PROFILE_EDITOR_PANE_KIND: &str = "execution_profile_editor";
 /// The [`pane_leaves::kind`] value for the get-started pane.
 pub const GET_STARTED_PANE_KIND: &str = "get_started";
 
+/// The [`pane_leaves::kind`] value for the morning brief pane.
+pub const MORNING_BRIEF_PANE_KIND: &str = "morning_brief";
+
 /// The [`pane_leaves::kind`] value for AI document panes.
 pub const AI_DOCUMENT_PANE_KIND: &str = "ai_document";
 
