@@ -651,12 +651,42 @@ fn parse_dcs_precmd_classifies_payload_with_completion_metadata() {
                     conda_env: Some("numpy".to_string()),
                     node_version: None,
                     kube_config: None,
+                    aws_profile: None,
                     session_id: Some(167303092612201),
                     ps1_is_encoded: None,
                     is_after_in_band_command: false,
                 },
             })
         ),
+        _ => panic!("incorrect dcs value"),
+    };
+}
+
+#[test]
+fn parse_dcs_precmd_reads_the_aws_profile() {
+    let bytes = hex_encoded_dcs_string(
+        r#"{
+                "hook": "Precmd",
+                "value": {
+                    "pwd": "/Users",
+                    "aws_profile": "staging",
+                    "exit_code": 0,
+                    "next_block_id": "block_id",
+                    "session_id": 167303092612201
+                }
+            }"#,
+    );
+    let (_, handler) = parse_bytes(&bytes);
+
+    match handler.d_proto_hooks.first().unwrap() {
+        DProtoHook::Precmd {
+            value: PrecmdHookValue::WithCompletionMetadata(value),
+        } => {
+            assert_eq!(
+                value.prompt_metadata.aws_profile,
+                Some("staging".to_string())
+            );
+        }
         _ => panic!("incorrect dcs value"),
     };
 }

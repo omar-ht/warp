@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# terraform-guard: a "terraform" command that asks you to confirm before a
+# change to prod. Link it as "terraform" in a folder that comes before the
+# real terraform in PATH, for example:
+#   ln -s /path/to/terraform-guard ~/.local/bin/terraform
+#
+# The guard runs the real terraform with no question, except for commands
+# that change infrastructure or state in prod:
+#   apply, destroy, import, refresh, taint, untaint, force-unlock,
+#   state rm|mv|push|replace-provider, workspace delete
+#
+# A command is "in prod" when one of these is true:
+#   - the folder (the -chdir= value, else the current folder) matches
+#     PROD_PATH_PATTERN, for example .../envs/prod
+#   - a -var-file= path matches PROD_PATH_PATTERN
+#   - the workspace (TF_WORKSPACE, else .terraform/environment) matches
+#     PROD_WORKSPACE_PATTERN
+#
+# Then the guard asks you to type the name of the environment, for example
+# "prod", on the terminal. "-auto-approve" does not skip this question. With
+# no terminal (a script with no tty, or an agent), the guard stops the command
+# and exits 1. To skip the guard on purpose, run the real terraform by its
+# full path.
+#
+# Settings: ~/.config/warp-fork/prod-guard.sh (WARP_PROD_GUARD_CONFIG
+# overrides the path). See prod-guard.example.sh.
+
+set -uo pipefail
+
+PROD_PATH_PATTERN='(^|/)(prod|production)(/|$)'
+PROD_WORKSPACE_PATTERN='^(prod|production)$'
+CONFIG_FILE="${WARP_PROD_GUARD_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/warp-fork/prod-guard.sh}"
+# shellcheck source=/dev/null
+[ -f "$CONFIG_FILE" ] && . "$CONFIG_FILE"
+
+# Find the real terraform: the first one in PATH that is not this script.
+find_real_terraform() {
+  local dir candidate
+  local IFS=':'
+  for dir in $PATH; do
+    candidate="${dir:-.}/terraform"
+    [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+    [ "$candidate" -ef "$0" ] && continue
+    [ "$candidate" -ef "${BASH_SOURCE[0]}" ] && continue
+    printf '%s\n' "$candidate"
+    return 0
+  done
+  return 1
+}
+
+REAL="$(find_real_terraform)" || {
+  echo "terraform-guard: no real terraform in PATH." >&2
+  exit 127
+}
+
+# Read the global options and the subcommand.
+CHDIR=""
+SUBCOMMAND=""
+ACTION=""
+VAR_FILES=()
+NEXT_IS_VAR_FILE=0
+for arg in "$@"; do
+  if [ -z "$SUBCOMMAND" ]; then
+    case "$arg" in
+      -chdir=*) CHDIR="${arg#-chdir=}" ;;
+      -*) ;;
+      *) SUBCOMMAND="$arg" ;;
+    esac
+    continue
+  fi
+  if [ "$NEXT_IS_VAR_FILE" = 1 ]; then
+    VAR_FILES+=("$arg")
+    NEXT_IS_VAR_FILE=0
+    continue
+  fi
+  case "$arg" in
+    -var-file=* | --var-file=*) VAR_FILES+=("${arg#*=}") ;;
+    -var-file | --var-file) NEXT_IS_VAR_FILE=1 ;;
+    -*) ;;
+    *) [ -z "$ACTION" ] && ACTION="$arg" ;;
+  esac
+done
+
+case "$SUBCOMMAND" in
+  apply | destroy | import | refresh | taint | untaint | force-unlock) ;;
+  state)
+    case "$ACTION" in
+      rm | mv | push | replace-provider) SUBCOMMAND="state $ACTION" ;;
+      *) exec "$REAL" "$@" ;;
+    esac
+    ;;
+  workspace)
+    [ "$ACTION" = "delete" ] || exec "$REAL" "$@"
+    SUBCOMMAND="workspace delete"
+    ;;
+  *) exec "$REAL" "$@" ;;
+esac
+
+# The folder that terraform uses.
+WORK_DIR="$PWD"
+if [ -n "$CHDIR" ]; then
+  WORK_DIR="$(cd "$CHDIR" 2>/dev/null && pwd -P)" || WORK_DIR="$CHDIR"
+fi
+
+# The workspace that terraform uses.
+WORKSPACE="${TF_WORKSPACE:-}"
+if [ -z "$WORKSPACE" ] && [ -f "$WORK_DIR/.terraform/environment" ]; then
+  WORKSPACE="$(head -n 1 "$WORK_DIR/.terraform/environment")"
+fi
+
+# Find the prod match and the name that you must type.
+REASON=""
+ENV_NAME=""
+path_env_name() {
+  printf '%s\n' "$1" | grep -o -E "$PROD_PATH_PATTERN" | head -n 1 | tr -d '/'
+}
+if printf '%s\n' "$WORK_DIR" | grep -q -E "$PROD_PATH_PATTERN"; then
+  REASON="folder $WORK_DIR"
+  ENV_NAME="$(path_env_name "$WORK_DIR")"
+fi
+if [ -z "$REASON" ] && [ "${#VAR_FILES[@]}" -gt 0 ]; then
+  for file in "${VAR_FILES[@]}"; do
+    if printf '%s\n' "$file" | grep -q -E "$PROD_PATH_PATTERN"; then
+      REASON="var file $file"
+      ENV_NAME="$(path_env_name "$file")"
+      break
+    fi
+  done
+fi
+if [ -z "$REASON" ] && [ -n "$WORKSPACE" ] \
+  && printf '%s\n' "$WORKSPACE" | grep -q -E "$PROD_WORKSPACE_PATTERN"; then
+  REASON="workspace $WORKSPACE"
+  ENV_NAME="$WORKSPACE"
+fi
+[ -n "$REASON" ] || exec "$REAL" "$@"
+[ -n "$ENV_NAME" ] || ENV_NAME="prod"
+
+# A prod change: ask on the terminal. Stdin stays for terraform.
+if ! (: <> /dev/tty) 2> /dev/null; then
+  echo "terraform-guard: stopped \"terraform $SUBCOMMAND\" in $ENV_NAME ($REASON)." >&2
+  echo "terraform-guard: no terminal to confirm it. Run it in a terminal." >&2
+  exit 1
+fi
+exec 3<> /dev/tty
+{
+  printf '\n\033[1;31m⚠ prod guard:\033[0m terraform %s in %s\n' "$SUBCOMMAND" "$ENV_NAME"
+  printf '  %s\n' "$REASON"
+  printf 'Type "%s" to go on. Press Enter to stop: ' "$ENV_NAME"
+} >&3
+ANSWER=""
+IFS= read -r ANSWER <&3 || true
+exec 3>&-
+if [ "$ANSWER" != "$ENV_NAME" ]; then
+  echo "terraform-guard: stopped." >&2
+  exit 1
+fi
+exec "$REAL" "$@"

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# warp-gh-account-chip: print the GitHub account that the current repo uses,
+# for the Warp "GitHub Account" prompt chip. A click opens the repo on GitHub.
+#
+# Output: one line "<url><TAB><text>", for example
+#   https://github.com/acme/app<TAB>gh acme-dev
+#   https://github.com/acme/app<TAB>⚠ gh acme-dev · git email dev@example.com
+# The text starts with "⚠" when the git email of the repo is not the email of
+# the account, or when the repo owner is one of your other accounts. The
+# script prints nothing outside a git repo, or when the remote is not on a
+# host in GITHUB_ACCOUNTS. It always exits 0.
+#
+# The account comes from the host of the remote URL. With more than one
+# account, each account has an SSH host alias in ~/.ssh/config, for example
+# "git@github-work:acme/app.git".
+#
+# Settings: ~/.config/warp-fork/github-accounts.sh (WARP_GITHUB_ACCOUNTS_CONFIG
+# overrides the path). See github-accounts.example.sh.
+
+set -uo pipefail
+
+GITHUB_ACCOUNTS=""
+CONFIG_FILE="${WARP_GITHUB_ACCOUNTS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/warp-fork/github-accounts.sh}"
+# shellcheck source=/dev/null
+[ -f "$CONFIG_FILE" ] && . "$CONFIG_FILE"
+[ -n "$GITHUB_ACCOUNTS" ] || exit 0
+
+git rev-parse --is-inside-work-tree > /dev/null 2>&1 || exit 0
+BRANCH="$(git branch --show-current 2>/dev/null || true)"
+REMOTE=""
+[ -n "$BRANCH" ] && REMOTE="$(git config "branch.$BRANCH.remote" 2>/dev/null || true)"
+[ -n "$REMOTE" ] && [ "$REMOTE" != "." ] || REMOTE="origin"
+REMOTE_URL="$(git remote get-url "$REMOTE" 2>/dev/null || true)"
+[ -n "$REMOTE_URL" ] || exit 0
+
+# Split the remote URL into its host and its "owner/repo" path.
+case "$REMOTE_URL" in
+  *://*)
+    REST="${REMOTE_URL#*://}"
+    HOST_PART="${REST%%/*}"
+    REPO_PATH="${REST#*/}"
+    HOST_PART="${HOST_PART#*@}"
+    HOST="${HOST_PART%%:*}"
+    ;;
+  *:*)
+    HOST_PART="${REMOTE_URL%%:*}"
+    HOST="${HOST_PART#*@}"
+    REPO_PATH="${REMOTE_URL#*:}"
+    ;;
+  *) exit 0 ;;
+esac
+REPO_PATH="${REPO_PATH#/}"
+REPO_PATH="${REPO_PATH%/}"
+REPO_PATH="${REPO_PATH%.git}"
+OWNER="${REPO_PATH%%/*}"
+
+# Find the account of the host: "<host> <user> <email>" lines.
+read -r ACCOUNT EMAIL <<< "$(printf '%s\n' "$GITHUB_ACCOUNTS" \
+  | awk -v host="$HOST" '$1 == host { print $2, $3; exit }')"
+[ -n "${ACCOUNT:-}" ] || exit 0
+
+PROBLEM=""
+GIT_EMAIL="$(git config user.email 2>/dev/null || true)"
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+if [ -n "${EMAIL:-}" ] && [ "$(lower "$GIT_EMAIL")" != "$(lower "$EMAIL")" ]; then
+  if [ -n "$GIT_EMAIL" ]; then
+    PROBLEM="git email $GIT_EMAIL"
+  else
+    PROBLEM="no git email"
+  fi
+fi
+if [ -z "$PROBLEM" ] && [ "$OWNER" != "$ACCOUNT" ]; then
+  OTHER="$(printf '%s\n' "$GITHUB_ACCOUNTS" \
+    | awk -v owner="$OWNER" -v account="$ACCOUNT" '$2 == owner && $2 != account { print $2; exit }')"
+  [ -n "$OTHER" ] && PROBLEM="repo of $OTHER"
+fi
+
+TEXT="gh $ACCOUNT"
+[ -n "$PROBLEM" ] && TEXT="⚠ $TEXT · $PROBLEM"
+
+URL=""
+if printf '%s\n' "$REPO_PATH" | grep -q -E '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+  URL="https://github.com/$REPO_PATH"
+fi
+printf '%s\t%s\n' "$URL" "$TEXT"
+exit 0

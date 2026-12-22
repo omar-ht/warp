@@ -1,4 +1,4 @@
-use super::{LinkChipValue, parse_link_chip_value, shown_text};
+use super::{LinkChipValue, is_link_chip, parse_link_chip_value, shown_text};
 use crate::context_chips::ContextChipKind;
 
 #[test]
@@ -63,5 +63,26 @@ fn shown_text_hides_the_url_of_the_pull_request_chip() {
     assert_eq!(
         shown_text(&ContextChipKind::PullRequestStatus, value),
         "PR #42 · checks ✓"
+    );
+}
+
+#[test]
+fn shown_text_hides_the_url_of_the_aws_chip() {
+    let value = "https://eu-central-1.console.aws.amazon.com/console/home?region=eu-central-1\t\
+                 ⚠ prod · aws default · 123456789012 · eu-central-1"
+        .to_owned();
+    assert_eq!(
+        shown_text(&ContextChipKind::AwsProfile, value),
+        "⚠ prod · aws default · 123456789012 · eu-central-1"
+    );
+}
+
+#[test]
+fn the_github_account_chip_is_a_link_chip() {
+    let value = "https://github.com/acme/app\t⚠ gh acme-dev · no git email".to_owned();
+    assert!(is_link_chip(&ContextChipKind::GithubAccount));
+    assert_eq!(
+        shown_text(&ContextChipKind::GithubAccount, value),
+        "⚠ gh acme-dev · no git email"
     );
 }

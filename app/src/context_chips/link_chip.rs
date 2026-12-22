@@ -21,6 +21,8 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(8);
 const JIRA_SCRIPT: &str = "warp-jira-chip";
 const PULL_REQUEST_SCRIPT: &str = "warp-pr-chip";
+const AWS_SCRIPT: &str = "warp-aws-chip";
+const GITHUB_ACCOUNT_SCRIPT: &str = "warp-gh-account-chip";
 
 /// A link chip value: the URL to open on a click, and the text to show.
 #[derive(Debug, PartialEq, Eq)]
@@ -50,7 +52,10 @@ pub(crate) fn parse_link_chip_value(value: &str) -> LinkChipValue<'_> {
 pub(crate) fn is_link_chip(kind: &ContextChipKind) -> bool {
     matches!(
         kind,
-        ContextChipKind::JiraTicket | ContextChipKind::PullRequestStatus
+        ContextChipKind::JiraTicket
+            | ContextChipKind::PullRequestStatus
+            | ContextChipKind::AwsProfile
+            | ContextChipKind::GithubAccount
     )
 }
 
@@ -68,6 +73,8 @@ pub(crate) fn tooltip(kind: &ContextChipKind) -> &'static str {
     match kind {
         ContextChipKind::JiraTicket => "Open the ticket in Jira",
         ContextChipKind::PullRequestStatus => "Open the pull request",
+        ContextChipKind::AwsProfile => "Open the AWS console",
+        ContextChipKind::GithubAccount => "Open the repo on GitHub",
         _ => "Open the link",
     }
 }
@@ -76,6 +83,8 @@ pub(crate) fn icon(kind: &ContextChipKind) -> Icon {
     match kind {
         ContextChipKind::JiraTicket => Icon::TaskListBlock,
         ContextChipKind::PullRequestStatus => Icon::Github,
+        ContextChipKind::AwsProfile => Icon::Aws,
+        ContextChipKind::GithubAccount => Icon::User,
         _ => Icon::LinkExternal,
     }
 }
@@ -89,6 +98,17 @@ pub(crate) fn jira_ticket_chip() -> ContextChip {
 /// `warp-pr-chip` script. The upstream `GithubPullRequest` chip shows only the number.
 pub(crate) fn pull_request_status_chip() -> ContextChip {
     script_chip("Pull Request Status", PULL_REQUEST_SCRIPT)
+}
+
+/// The AWS profile, account and region of the session, from the `warp-aws-chip` script. The
+/// shell sends `AWS_PROFILE` at each prompt, so the script sees it.
+pub(crate) fn aws_profile_chip() -> ContextChip {
+    script_chip("AWS Profile", AWS_SCRIPT)
+}
+
+/// The GitHub account of the repo remote, from the `warp-gh-account-chip` script.
+pub(crate) fn github_account_chip() -> ContextChip {
+    script_chip("GitHub Account", GITHUB_ACCOUNT_SCRIPT)
 }
 
 fn script_chip(title: &str, script: &str) -> ContextChip {

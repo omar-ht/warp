@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# warp-aws-chip: print the AWS profile, account and region for the Warp
+# "AWS Profile" prompt chip. A click on the chip opens the AWS console.
+#
+# Output: one line "<url><TAB><text>", for example
+#   https://eu-central-1.console.aws.amazon.com/console/home?region=eu-central-1<TAB>aws default · 123456789012 · eu-central-1
+# In prod, the text starts with "⚠ prod · ". The script prints nothing when
+# there is no AWS config. It always exits 0.
+#
+# The profile is AWS_PROFILE, else "default". Warp gives the chip the
+# AWS_PROFILE of the shell, but not AWS_REGION, so the region comes from the
+# profile in ~/.aws/config. The account comes from the
+# profile (sso_account_id or role_arn). Else the script asks
+# "aws sts get-caller-identity" one time and keeps the answer in a cache for
+# ACCOUNT_CACHE_TTL_SECONDS.
+#
+# It is prod when the current folder matches PROD_PATH_PATTERN, the account
+# is in AWS_PROD_ACCOUNTS, or the profile matches AWS_PROD_PROFILE_PATTERN.
+#
+# Settings: ~/.config/warp-fork/prod-guard.sh (WARP_PROD_GUARD_CONFIG
+# overrides the path), the same file as for terraform-guard. See
+# custom/prod-guard/prod-guard.example.sh.
+
+set -uo pipefail
+
+PROD_PATH_PATTERN='(^|/)(prod|production)(/|$)'
+AWS_PROD_PROFILE_PATTERN='(^|[-_.])(prod|production)($|[-_.])'
+AWS_PROD_ACCOUNTS=""
+AWS_ACCOUNT_NAMES=""
+ACCOUNT_CACHE_TTL_SECONDS=43200
+FAILED_CACHE_TTL_SECONDS=300
+STS_TIMEOUT_SECONDS=6
+CONFIG_FILE="${WARP_PROD_GUARD_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/warp-fork/prod-guard.sh}"
+# shellcheck source=/dev/null
+[ -f "$CONFIG_FILE" ] && . "$CONFIG_FILE"
+
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/warp-fork/aws"
+AWS_CONFIG="${AWS_CONFIG_FILE:-$HOME/.aws/config}"
+AWS_CREDENTIALS="${AWS_SHARED_CREDENTIALS_FILE:-$HOME/.aws/credentials}"
+PROFILE="${AWS_PROFILE:-default}"
+
+[ -f "$AWS_CONFIG" ] || [ -f "$AWS_CREDENTIALS" ] || [ -n "${AWS_PROFILE:-}" ] || exit 0
+
+# Prints the value of a key in one section of an AWS ini file.
+ini_value() {
+  local file="$1" section="$2" key="$3"
+  [ -f "$file" ] || return 0
+  awk -v section="$section" -v key="$key" '
+    /^[[:space:]]*\[/ {
+      name = $0
+      gsub(/^[[:space:]]*\[[[:space:]]*|[[:space:]]*\][[:space:]]*$/, "", name)
+      inside = (name == section)
+      next
+    }
+    inside {
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      split(line, parts, "=")
+      name = parts[1]
+      sub(/[[:space:]]+$/, "", name)
+      if (name == key) {
+        sub(/^[^=]*=[[:space:]]*/, "", line)
+        sub(/[[:space:]]+$/, "", line)
+        print line
+        exit
+      }
+    }' "$file"
+}
+
+if [ "$PROFILE" = "default" ]; then
+  CONFIG_SECTION="default"
+else
+  CONFIG_SECTION="profile $PROFILE"
+fi
+
+REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-$(ini_value "$AWS_CONFIG" "$CONFIG_SECTION" region)}}"
+
+ACCOUNT="$(ini_value "$AWS_CONFIG" "$CONFIG_SECTION" sso_account_id)"
+if [ -z "$ACCOUNT" ]; then
+  ACCOUNT="$(ini_value "$AWS_CONFIG" "$CONFIG_SECTION" role_arn | sed -n -E 's/^arn:aws[a-z-]*:iam::([0-9]{12}):.*/\1/p')"
+fi
+
+# Ask STS for the account, with a cache. A failed call keeps an empty cache
+# for a short time, so expired credentials do not make a call on each prompt.
+if [ -z "$ACCOUNT" ] && command -v aws > /dev/null 2>&1; then
+  CACHE_FILE="$CACHE_DIR/$(printf '%s' "$PROFILE" | tr -c 'A-Za-z0-9._-' '_')"
+  NOW="$(date +%s)"
+  if [ -f "$CACHE_FILE" ]; then
+    AGE=$(( NOW - $(stat -f %m "$CACHE_FILE") ))
+    ACCOUNT="$(cat "$CACHE_FILE")"
+    TTL="$ACCOUNT_CACHE_TTL_SECONDS"
+    [ -n "$ACCOUNT" ] || TTL="$FAILED_CACHE_TTL_SECONDS"
+    [ "$AGE" -lt "$TTL" ] || ACCOUNT="__stale__"
+  else
+    ACCOUNT="__stale__"
+  fi
+  if [ "$ACCOUNT" = "__stale__" ]; then
+    ACCOUNT="$(perl -e 'alarm shift; exec @ARGV' "$STS_TIMEOUT_SECONDS" \
+      aws sts get-caller-identity --profile "$PROFILE" --query Account --output text 2> /dev/null \
+      | tr -d '[:space:]')"
+    printf '%s\n' "$ACCOUNT" | grep -q -E '^[0-9]{12}$' || ACCOUNT=""
+    mkdir -p "$CACHE_DIR"
+    printf '%s' "$ACCOUNT" > "$CACHE_FILE"
+  fi
+fi
+
+ACCOUNT_SHOWN="$ACCOUNT"
+for pair in $AWS_ACCOUNT_NAMES; do
+  if [ -n "$ACCOUNT" ] && [ "${pair%%=*}" = "$ACCOUNT" ]; then
+    ACCOUNT_SHOWN="${pair#*=}"
+  fi
+done
+[ -n "$ACCOUNT_SHOWN" ] || ACCOUNT_SHOWN="account ?"
+
+IS_PROD=0
+printf '%s\n' "$PWD" | grep -q -E "$PROD_PATH_PATTERN" && IS_PROD=1
+printf '%s\n' "$PROFILE" | grep -q -E "$AWS_PROD_PROFILE_PATTERN" && IS_PROD=1
+for prod_account in $AWS_PROD_ACCOUNTS; do
+  [ -n "$ACCOUNT" ] && [ "$prod_account" = "$ACCOUNT" ] && IS_PROD=1
+done
+
+TEXT="aws $PROFILE · $ACCOUNT_SHOWN"
+[ -n "$REGION" ] && TEXT="$TEXT · $REGION"
+[ "$IS_PROD" = 1 ] && TEXT="⚠ prod · $TEXT"
+
+URL="https://console.aws.amazon.com/console/home"
+if printf '%s\n' "$REGION" | grep -q -E '^[a-z0-9-]+$'; then
+  URL="https://$REGION.console.aws.amazon.com/console/home?region=$REGION"
+fi
+printf '%s\t%s\n' "$URL" "$TEXT"
+exit 0

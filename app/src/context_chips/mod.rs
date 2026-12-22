@@ -208,6 +208,12 @@ pub enum ContextChipKind {
     /// The pull request of the current git branch, with its CI checks and its review state
     /// (a link chip, see [`link_chip`]).
     PullRequestStatus,
+    /// The AWS profile, account and region, with a warning in prod (a link chip, see
+    /// [`link_chip`]).
+    AwsProfile,
+    /// The GitHub account of the repo remote, with a warning when the git identity does not
+    /// match (a link chip, see [`link_chip`]).
+    GithubAccount,
 }
 
 impl ContextChipKind {
@@ -341,6 +347,8 @@ impl ContextChipKind {
             )),
             Self::JiraTicket => Some(link_chip::jira_ticket_chip()),
             Self::PullRequestStatus => Some(link_chip::pull_request_status_chip()),
+            Self::AwsProfile => Some(link_chip::aws_profile_chip()),
+            Self::GithubAccount => Some(link_chip::github_account_chip()),
             Self::KubernetesContext => Some(ContextChip::shell_builtin(
                 "Kubernetes Context",
                 builtins::kubernetes_current_context(),
@@ -423,6 +431,10 @@ impl ContextChipKind {
                 ChipValue::Text("ABC-123 · In Progress · Fix the login page".to_string())
             }
             Self::PullRequestStatus => ChipValue::Text("PR #42 · checks ✓ · approved".to_string()),
+            Self::AwsProfile => {
+                ChipValue::Text("aws default · 123456789012 · eu-central-1".to_string())
+            }
+            Self::GithubAccount => ChipValue::Text("gh acme-dev".to_string()),
             Self::VirtualEnvironment => ChipValue::Text("pyenv".to_string()),
             Self::CondaEnvironment => ChipValue::Text("condaenv".to_string()),
             Self::NodeVersion => ChipValue::Text("v18.17.0".to_string()),
@@ -457,7 +469,9 @@ impl ContextChipKind {
             Self::GitBranchStatus => prompt_colors.input_prompt_branch,
             Self::GitDiffStats => prompt_colors.input_prompt_branch,
             Self::GithubPullRequest => prompt_colors.input_prompt_branch,
-            Self::JiraTicket | Self::PullRequestStatus => prompt_colors.input_prompt_branch,
+            Self::JiraTicket | Self::PullRequestStatus | Self::AwsProfile | Self::GithubAccount => {
+                prompt_colors.input_prompt_branch
+            }
             Self::VirtualEnvironment => prompt_colors.input_prompt_virtual_env,
             Self::CondaEnvironment => prompt_colors.input_prompt_virtual_env,
             Self::NodeVersion => prompt_colors.input_prompt_virtual_env,
@@ -499,7 +513,9 @@ impl ContextChipKind {
         match self {
             Self::ShellGitBranch | Self::GitBranchStatus => format!("git:({text})"),
             Self::GithubPullRequest => github_pr_display_text_from_url(&text).unwrap_or(text),
-            Self::JiraTicket | Self::PullRequestStatus => link_chip::shown_text(self, text),
+            Self::JiraTicket | Self::PullRequestStatus | Self::AwsProfile | Self::GithubAccount => {
+                link_chip::shown_text(self, text)
+            }
             Self::KubernetesContext => format!("⎈ {text}"),
             Self::SvnBranch => format!("svn:({text})"),
             Self::SvnDirtyItems => format!("±{text}"),
@@ -562,7 +578,9 @@ impl ContextChipKind {
             Self::ShellGitBranch | Self::GitBranchStatus | Self::SvnBranch => Some(Icon::GitBranch),
             Self::GitDiffStats | Self::SvnDirtyItems => Some(Icon::File),
             Self::GithubPullRequest => Some(Icon::Github),
-            Self::JiraTicket | Self::PullRequestStatus => Some(link_chip::icon(self)),
+            Self::JiraTicket | Self::PullRequestStatus | Self::AwsProfile | Self::GithubAccount => {
+                Some(link_chip::icon(self))
+            }
             Self::KubernetesContext => Some(Icon::Globe),
             Self::AgentPlanAndTodoList => Some(Icon::CheckSkinny),
             Self::Custom { .. } => None,
@@ -593,6 +611,8 @@ pub fn available_chips() -> Vec<ContextChipKind> {
     }
     chips.push(ContextChipKind::JiraTicket);
     chips.push(ContextChipKind::PullRequestStatus);
+    chips.push(ContextChipKind::AwsProfile);
+    chips.push(ContextChipKind::GithubAccount);
     chips.extend([
         ContextChipKind::Date,
         ContextChipKind::Time12,

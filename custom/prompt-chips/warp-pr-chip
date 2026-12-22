@@ -8,8 +8,10 @@
 # cannot read it (for example, the active gh account has no access). It always
 # exits 0.
 #
-# It uses the gh CLI and its active account. The result for each repo and
-# branch stays in a cache for CACHE_TTL_SECONDS, so most runs make no call.
+# It uses the gh CLI with the account for the remote host from
+# ~/.config/warp-fork/github-accounts.sh, else with the active gh account. The
+# result for each repo and branch stays in a cache for CACHE_TTL_SECONDS, so
+# most runs make no call.
 
 set -uo pipefail
 
@@ -29,6 +31,31 @@ if [ -f "$CACHE_FILE" ] && [ $(( NOW - $(stat -f %m "$CACHE_FILE") )) -lt "$CACH
   LINE="$(cat "$CACHE_FILE")"
   [ -n "$LINE" ] && printf '%s\n' "$LINE"
   exit 0
+fi
+
+# With more than one GitHub account, use the token of the account for the
+# host of the remote (see github-accounts.example.sh). Else gh uses its active
+# account, which can have no access to the repo.
+GITHUB_ACCOUNTS=""
+ACCOUNTS_CONFIG="${WARP_GITHUB_ACCOUNTS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/warp-fork/github-accounts.sh}"
+# shellcheck source=/dev/null
+[ -f "$ACCOUNTS_CONFIG" ] && . "$ACCOUNTS_CONFIG"
+if [ -n "$GITHUB_ACCOUNTS" ] && [ -z "${GH_TOKEN:-}" ]; then
+  REMOTE="$(git config "branch.$BRANCH.remote" 2>/dev/null || true)"
+  [ -n "$REMOTE" ] && [ "$REMOTE" != "." ] || REMOTE="origin"
+  REMOTE_URL="$(git remote get-url "$REMOTE" 2>/dev/null || true)"
+  case "$REMOTE_URL" in
+    *://*) HOST="${REMOTE_URL#*://}"; HOST="${HOST%%/*}" ;;
+    *:*) HOST="${REMOTE_URL%%:*}" ;;
+    *) HOST="" ;;
+  esac
+  HOST="${HOST#*@}"
+  HOST="${HOST%%:*}"
+  ACCOUNT="$(printf '%s\n' "$GITHUB_ACCOUNTS" | awk -v host="$HOST" '$1 == host { print $2; exit }')"
+  if [ -n "$ACCOUNT" ]; then
+    TOKEN="$(gh auth token --user "$ACCOUNT" 2>/dev/null || true)"
+    [ -n "$TOKEN" ] && export GH_TOKEN="$TOKEN"
+  fi
 fi
 
 # perl's alarm stops gh when the network hangs. macOS has no "timeout" command.

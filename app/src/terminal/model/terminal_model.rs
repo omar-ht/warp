@@ -2477,6 +2477,9 @@ impl TerminalModel {
         if let Some(kube_config) = data.kube_config.clone() {
             env_vars.insert("KUBECONFIG".to_string(), kube_config);
         }
+        if let Some(aws_profile) = data.aws_profile.clone() {
+            env_vars.insert("AWS_PROFILE".to_string(), aws_profile);
+        }
         let handled_after_inband = data.was_sent_after_in_band_command();
         self.block_list.apply_precmd_to_active(data);
 
