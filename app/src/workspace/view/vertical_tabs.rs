@@ -4473,6 +4473,7 @@ impl PaneGroup {
             | IPaneType::GetStarted
             | IPaneType::NetworkLog
             | IPaneType::ClaudeSessions
+            | IPaneType::GitPanel
             | IPaneType::DeferredPlaceholder => TypedPane::Other,
             #[cfg(test)]
             IPaneType::Dummy => TypedPane::Other,

@@ -256,6 +256,7 @@ impl TryFrom<PaneNodeSnapshot> for PaneTemplateType {
                 | LeafContents::NetworkLog
                 | LeafContents::MorningBrief
                 | LeafContents::ClaudeSessions
+                | LeafContents::GitPanel
                 | LeafContents::AIDocument(_)
                 | LeafContents::EnvironmentManagement(_)
                 | LeafContents::AmbientAgent(_) => {

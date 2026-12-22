@@ -885,6 +885,8 @@ pub enum WorkspaceAction {
         cwd: PathBuf,
         session_id: String,
     },
+    /// Opens the Git panel tab, or focuses it when it is open.
+    OpenGitPanel,
     /// Opens or focuses a window scoped to the specified team.
     OpenNewWindowForTeam {
         team_uid: ServerId,
@@ -1019,7 +1021,8 @@ impl WorkspaceAction {
             | OpenVerticalTabsPanel
             | OpenMorningBrief
             | OpenClaudeSessions
-            | ResumeClaudeSession { .. } => true, // actions that actually change a state of the state of user's
+            | ResumeClaudeSession { .. }
+            | OpenGitPanel => true, // actions that actually change a state of the state of user's
             // workspace would most likely require a save, so that if the app gets
             // restarted, the user can continue working
             AutoupdateFailureLink

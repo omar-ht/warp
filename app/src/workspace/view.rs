@@ -10,6 +10,7 @@ pub mod conversation_list;
 mod crash_recovery;
 pub(crate) mod feature_intro_modal;
 pub(crate) mod free_ai_removal_modal;
+mod git_panel;
 pub mod global_search;
 pub(crate) mod launch_modal;
 pub(crate) mod left_panel;
@@ -24613,6 +24614,9 @@ impl TypedActionView for Workspace {
             }
             OpenNetworkLogPane => {
                 self.open_network_log_pane(ctx);
+            }
+            OpenGitPanel => {
+                self.open_git_panel(ctx);
             }
             OpenClaudeSessions => {
                 self.open_claude_sessions(ctx);

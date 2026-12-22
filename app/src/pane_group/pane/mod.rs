@@ -21,6 +21,7 @@ pub(super) mod execution_profile_editor_pane;
 pub(super) mod file_pane;
 pub(super) mod get_started_pane;
 pub(super) mod get_started_view;
+pub(super) mod git_panel_pane;
 #[cfg(not(target_family = "wasm"))]
 pub(super) mod local_harness_launch;
 pub(super) mod morning_brief_pane;
@@ -56,6 +57,7 @@ use crate::claude_sessions::view::ClaudeSessionsView;
 use crate::code::view::CodeView;
 use crate::drive::sharing::ShareableObject;
 use crate::env_vars::view::env_var_collection::EnvVarCollectionView;
+use crate::git_panel::view::GitPanelView;
 use crate::menu::MenuItem;
 use crate::notebooks::file::FileNotebookView;
 use crate::notebooks::notebook::NotebookView;
@@ -151,6 +153,7 @@ pub(crate) enum IPaneType {
     NetworkLog,
     MorningBrief,
     ClaudeSessions,
+    GitPanel,
     DeferredPlaceholder,
     /// A pane type only for tests.
     #[cfg(test)]
@@ -177,6 +180,7 @@ impl Display for IPaneType {
             IPaneType::NetworkLog => write!(f, "Network Log"),
             IPaneType::MorningBrief => write!(f, "Morning Brief"),
             IPaneType::ClaudeSessions => write!(f, "Claude Sessions"),
+            IPaneType::GitPanel => write!(f, "Git Panel"),
             IPaneType::DeferredPlaceholder => write!(f, "Placeholder"),
             #[cfg(test)]
             IPaneType::Dummy => write!(f, "Dummy"),
@@ -284,6 +288,11 @@ impl PaneId {
     /// Creates a Claude sessions [`PaneId`] from a [`ViewContext<PaneView<ClaudeSessionsView>>`].
     pub fn from_claude_sessions_pane_ctx(ctx: &ViewContext<PaneView<ClaudeSessionsView>>) -> Self {
         Self::new_from_ctx(IPaneType::ClaudeSessions, ctx)
+    }
+
+    /// Creates a Git panel [`PaneId`] from a [`ViewContext<PaneView<GitPanelView>>`].
+    pub fn from_git_panel_pane_ctx(ctx: &ViewContext<PaneView<GitPanelView>>) -> Self {
+        Self::new_from_ctx(IPaneType::GitPanel, ctx)
     }
 
     /// Creates a [`PaneId`] from a [`ViewContext<PaneView<NetworkLogView>>`].
@@ -398,6 +407,11 @@ impl PaneId {
     /// Creates a Claude sessions [`PaneId`] from a [`PaneView<ClaudeSessionsView>`] entity ID.
     pub fn from_claude_sessions_pane_view(view: &ViewHandle<PaneView<ClaudeSessionsView>>) -> Self {
         Self::new(IPaneType::ClaudeSessions, view)
+    }
+
+    /// Creates a Git panel [`PaneId`] from a [`PaneView<GitPanelView>`] entity ID.
+    pub fn from_git_panel_pane_view(view: &ViewHandle<PaneView<GitPanelView>>) -> Self {
+        Self::new(IPaneType::GitPanel, view)
     }
 
     /// Creates a [`PaneId`] from a [`PaneView<NetworkLogView>`] entity ID.
@@ -525,6 +539,9 @@ impl PaneId {
             }
             IPaneType::NetworkLog => {
                 ChildView::<PaneView<NetworkLogView>>::with_id(self.0.pane_view_id).finish()
+            }
+            IPaneType::GitPanel => {
+                ChildView::<PaneView<GitPanelView>>::with_id(self.0.pane_view_id).finish()
             }
             IPaneType::ClaudeSessions => {
                 ChildView::<PaneView<ClaudeSessionsView>>::with_id(self.0.pane_view_id).finish()

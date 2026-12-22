@@ -38,6 +38,7 @@ mod experiments;
 mod external_secrets;
 #[cfg(target_family = "wasm")]
 mod font_fallback;
+mod git_panel;
 mod global_resource_handles;
 mod gpu_state;
 mod input_classifier;
@@ -2010,6 +2011,7 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|_| NetworkLogPaneManager::default());
     ctx.add_singleton_model(|_| morning_brief::MorningBriefModel::default());
     ctx.add_singleton_model(|_| claude_sessions::ClaudeSessionsModel::default());
+    ctx.add_singleton_model(|_| git_panel::GitPanelModel::default());
     ctx.add_singleton_model(|_| pricing::PricingInfoModel::new());
     ctx.add_singleton_model(ai::pricing_promotion::PricingPromotionState::new);
     ctx.add_singleton_model(|ctx| {
@@ -2247,6 +2249,7 @@ pub(crate) fn initialize_app(
     launch_configs::init(ctx);
     morning_brief::init(ctx);
     claude_sessions::init(ctx);
+    git_panel::init(ctx);
     workflows::init(ctx);
     themes::theme_chooser::init(ctx);
     themes::theme_creator_modal::init(ctx);

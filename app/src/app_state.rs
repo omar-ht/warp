@@ -156,6 +156,8 @@ pub enum LeafContents {
     MorningBrief,
     /// The list of Claude Code sessions. Stateless: the list comes from `~/.claude/projects`.
     ClaudeSessions,
+    /// The Git panel. Stateless: the repos come from the roots file.
+    GitPanel,
 }
 
 #[cfg(feature = "local_fs")]
@@ -192,7 +194,8 @@ impl LeafContents {
             | LeafContents::AmbientAgent(_)
             | LeafContents::GetStarted
             | LeafContents::MorningBrief
-            | LeafContents::ClaudeSessions => true,
+            | LeafContents::ClaudeSessions
+            | LeafContents::GitPanel => true,
         }
     }
 }
