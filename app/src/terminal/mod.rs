@@ -53,6 +53,7 @@ mod meta_shortcuts;
 pub mod mock_terminal_manager;
 pub mod model;
 pub mod model_events;
+mod paste_guard;
 pub mod platform;
 pub mod profile_model_selector;
 pub mod prompt;

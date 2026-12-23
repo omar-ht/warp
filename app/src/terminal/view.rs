@@ -17423,6 +17423,16 @@ impl TerminalView {
                 input.system_insert(&copied, ctx);
             });
         } else {
+            // Fork: hold back a paste with line breaks for a program without bracketed paste.
+            if super::paste_guard::hold_back_paste(
+                self.view_id,
+                &copied,
+                needs_bracketed_paste,
+                ctx.window_id(),
+                ctx,
+            ) {
+                return;
+            }
             // We need to replace newlines (either \n or \r\n) with \r, as
             // otherwise programs that don't support bracketed paste might
             // misinterpret newlines as a ^J sequence.
