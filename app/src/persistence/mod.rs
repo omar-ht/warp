@@ -3,6 +3,7 @@
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {
         pub mod agent;
+        mod archive;
         mod block_list;
         mod sqlite;
         pub mod commands;
@@ -339,6 +340,8 @@ pub struct FinishedCommandMetadata {
 #[derive(Debug)]
 pub enum ModelEvent {
     SaveBlock(BlockCompleted),
+    /// Fork: writes the blocks of a closed pane to the session archive before they are deleted.
+    ArchiveBlocks(Vec<u8>),
     DeleteBlocks(Vec<u8>),
     Snapshot(AppState),
     UpsertWorkflows(Vec<CloudWorkflow>),

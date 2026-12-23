@@ -634,6 +634,15 @@ fn handle_model_event(event: ModelEvent, connection: &mut SqliteConnection) -> a
             block,
             is_local,
         }) => save_block(connection, pane_id, &block, is_local).context("error saving block"),
+        ModelEvent::ArchiveBlocks(pane_id) => {
+            // A failed archive must not stop the delete that comes next, so it is only logged.
+            if let Some(home) = dirs::home_dir()
+                && let Err(err) = super::archive::archive_pane(connection, &pane_id, &home)
+            {
+                log::warn!("Could not archive a closed session: {err:#}");
+            }
+            Ok(())
+        }
         ModelEvent::DeleteBlocks(pane_id) => {
             // Delete the blocks even if the setting is off so users can still remove
             // panes and have their data deleted locally.

@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# warp-archive: list and search the output of closed Warp tabs.
+#
+# The fork of Warp writes each closed tab to a text file in the archive folder
+# (one folder for each day). This script reads those files.
+#
+#   warp-archive                  list the newest closed tabs
+#   warp-archive list [N]         list the newest N closed tabs (default 20)
+#   warp-archive search TEXT      find TEXT (a regex, case is ignored) in all tabs
+#   warp-archive show N|FILE      show one closed tab (N is a number from "list")
+#   warp-archive prune DAYS       remove the tabs that are older than DAYS days
+#   warp-archive off | on         stop or start the archive
+#   warp-archive path             print the archive folder
+#
+# The app removes files that are older than 30 days. Set WARP_ARCHIVE_DIR to
+# read another folder.
+
+set -euo pipefail
+
+prog="warp-archive"
+ARCHIVE_DIR="${WARP_ARCHIVE_DIR:-$HOME/.local/share/warp-fork/archive}"
+OFF_SWITCH="$HOME/.config/warp-fork/no-archive"
+
+die() {
+  echo "$prog: $*" >&2
+  exit 1
+}
+
+usage() {
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# Prints the archive files, the newest first.
+newest_files() {
+  [[ -d "$ARCHIVE_DIR" ]] || return 0
+  find "$ARCHIVE_DIR" -type f -name '*.txt' | sort -r
+}
+
+# Prints "day time  folder  (N commands)  first command" for a file.
+describe() {
+  local file="$1" day name time folder count first
+  day="$(basename "$(dirname "$file")")"
+  name="$(basename "$file" .txt)"
+  time="${name:0:2}:${name:2:2}"
+  folder="$(sed -n 's/^# Last folder: //p' "$file" | head -n 1)"
+  count="$(sed -n 's/^# Commands: //p' "$file" | head -n 1)"
+  first="$(grep -m 1 '^\$ ' "$file" | cut -c3-62 || true)"
+  printf '%s %s  %s  (%s commands)  %s\n' "$day" "$time" "${folder/#$HOME/~}" "${count:-?}" "$first"
+}
+
+cmd_list() {
+  local limit="${1:-20}" n=0 file
+  [[ "$limit" =~ ^[0-9]+$ ]] || die "N must be a number."
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    n=$((n + 1))
+    [[ "$n" -le "$limit" ]] || break
+    printf '%3d  %s\n' "$n" "$(describe "$file")"
+  done < <(newest_files)
+  if [[ "$n" -eq 0 ]]; then
+    echo "The archive is empty ($ARCHIVE_DIR)."
+    echo "Close a terminal tab in the Warp fork, then run this again."
+  fi
+}
+
+cmd_search() {
+  [[ -d "$ARCHIVE_DIR" ]] || die "the archive is empty."
+  local color=never
+  [[ -t 1 ]] && color=always
+  # -r: all files, -i: no case, -n: line numbers, -E: extended regex.
+  grep -rinE --color="$color" --include='*.txt' -- "$1" "$ARCHIVE_DIR" |
+    sed "s#^$ARCHIVE_DIR/##" || {
+    echo "No match for \"$1\"."
+    return 1
+  }
+}
+
+cmd_show() {
+  local what="$1" file
+  if [[ "$what" =~ ^[0-9]+$ ]]; then
+    file="$(newest_files | sed -n "${what}p")"
+    [[ -n "$file" ]] || die "no closed tab with the number $what. Run \"$prog list\"."
+  else
+    file="$what"
+    [[ -f "$file" ]] || file="$ARCHIVE_DIR/$what"
+    [[ -f "$file" ]] || die "no file $what."
+  fi
+  if [[ -t 1 ]]; then
+    "${PAGER:-less}" "$file"
+  else
+    cat "$file"
+  fi
+}
+
+cmd_prune() {
+  local days="$1" dir name cutoff removed=0
+  [[ "$days" =~ ^[0-9]+$ ]] || die "DAYS must be a number."
+  [[ -d "$ARCHIVE_DIR" ]] || return 0
+  cutoff="$(date -v-"${days}"d +%Y-%m-%d 2>/dev/null || date -d "-${days} days" +%Y-%m-%d)"
+  for dir in "$ARCHIVE_DIR"/????-??-??; do
+    [[ -d "$dir" ]] || continue
+    name="$(basename "$dir")"
+    if [[ "$name" < "$cutoff" ]]; then
+      rm -rf -- "$dir"
+      removed=$((removed + 1))
+    fi
+  done
+  echo "Removed $removed day folders older than $cutoff."
+}
+
+case "${1:-list}" in
+  -h | --help | help) usage ;;
+  list | ls) cmd_list "${2:-20}" ;;
+  search | grep)
+    [[ $# -eq 2 ]] || die "usage: $prog search TEXT"
+    cmd_search "$2"
+    ;;
+  show | open)
+    [[ $# -eq 2 ]] || die "usage: $prog show N|FILE"
+    cmd_show "$2"
+    ;;
+  prune)
+    [[ $# -eq 2 ]] || die "usage: $prog prune DAYS"
+    cmd_prune "$2"
+    ;;
+  off)
+    mkdir -p "$(dirname "$OFF_SWITCH")"
+    touch "$OFF_SWITCH"
+    echo "The archive is off. New closed tabs are not saved."
+    ;;
+  on)
+    rm -f "$OFF_SWITCH"
+    echo "The archive is on."
+    ;;
+  path | dir) echo "$ARCHIVE_DIR" ;;
+  *) die "unknown command \"$1\". Run \"$prog --help\"." ;;
+esac

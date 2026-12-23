@@ -215,6 +215,20 @@ impl TerminalPane {
             .map(|(manager, _)| manager.clone())
     }
 
+    /// Fork: instructs the SQLite thread to write the blocks of this session to the archive.
+    fn archive_blocks(&self, ctx: &AppContext) {
+        if !AppExecutionMode::as_ref(ctx).can_save_session() {
+            return;
+        }
+        if let Some(sender) = &self.model_event_sender
+            && sender
+                .send(ModelEvent::ArchiveBlocks(self.uuid.clone()))
+                .is_err()
+        {
+            log::warn!("Could not send the archive event for a closed session");
+        }
+    }
+
     /// Instructs the SQLite thread to delete blocks for this session.
     pub(in crate::pane_group) fn delete_blocks(&self, ctx: &AppContext) {
         if !AppExecutionMode::as_ref(ctx).can_save_session() {
@@ -406,6 +420,7 @@ impl PaneContent for TerminalPane {
                     ctx,
                 );
             });
+            self.archive_blocks(ctx);
             self.delete_blocks(ctx);
         }
 
