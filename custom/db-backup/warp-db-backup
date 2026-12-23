@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# warp-db-backup: make a daily copy of the Warp tab database (warp.sqlite).
+#
+# The database holds your windows, tabs, panes and recent blocks. A bad build
+# can damage it, and then the tabs are lost. This script copies it with the
+# SQLite online backup, so the copy is safe also while Warp runs.
+#
+#   warp-db-backup                 make a copy now (one copy for each day)
+#   warp-db-backup list            list the copies
+#   warp-db-backup restore FILE    put a copy back (quit Warp first)
+#   warp-db-backup daily           make a copy only when today has none
+#   warp-db-backup install         add a hook to ~/.zshrc: the first Warp shell
+#                                  of each day makes the copy in the background
+#   warp-db-backup uninstall       remove the hook
+#
+# Settings (environment):
+#   WARP_BUNDLE_ID         the Warp build (default dev.warp.WarpOss)
+#   WARP_DB_PATH           the database file (default: found from the bundle ID)
+#   WARP_DB_BACKUP_DIR     the copies (default ~/.local/share/warp-fork/db-backups)
+#   WARP_DB_BACKUP_KEEP    the number of copies to keep (default 14)
+
+set -euo pipefail
+
+prog="warp-db-backup"
+BUNDLE_ID="${WARP_BUNDLE_ID:-dev.warp.WarpOss}"
+BACKUP_DIR="${WARP_DB_BACKUP_DIR:-$HOME/.local/share/warp-fork/db-backups}"
+KEEP="${WARP_DB_BACKUP_KEEP:-14}"
+SQLITE="${WARP_SQLITE_BIN:-sqlite3}"
+
+die() {
+  echo "$prog: $*" >&2
+  exit 1
+}
+
+usage() {
+  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# Prints the database file. The app uses the app group folder when it can
+# write there, else Application Support. The newer file wins.
+find_db() {
+  if [[ -n "${WARP_DB_PATH:-}" ]]; then
+    echo "$WARP_DB_PATH"
+    return
+  fi
+  local group="$HOME/Library/Group Containers/2BBY89MBSN.dev.warp/Library/Application Support/$BUNDLE_ID/warp.sqlite"
+  local plain="$HOME/Library/Application Support/$BUNDLE_ID/warp.sqlite"
+  if [[ -f "$group" && -f "$plain" ]]; then
+    if [[ "$group" -nt "$plain" ]]; then echo "$group"; else echo "$plain"; fi
+  elif [[ -f "$group" ]]; then
+    echo "$group"
+  else
+    echo "$plain"
+  fi
+}
+
+copies() {
+  [[ -d "$BACKUP_DIR" ]] || return 0
+  find "$BACKUP_DIR" -maxdepth 1 -type f -name 'warp-*.sqlite' | sort -r
+}
+
+cmd_backup() {
+  local db dest tmp check
+  db="$(find_db)"
+  [[ -f "$db" ]] || die "no database at $db. Set WARP_DB_PATH or WARP_BUNDLE_ID."
+  [[ "$KEEP" =~ ^[0-9]+$ && "$KEEP" -ge 1 ]] || die "WARP_DB_BACKUP_KEEP must be 1 or more."
+  mkdir -p "$BACKUP_DIR"
+  chmod 700 "$BACKUP_DIR"
+  dest="$BACKUP_DIR/warp-$(date +%Y-%m-%d).sqlite"
+  tmp="$dest.part"
+  rm -f "$tmp" "$tmp-wal" "$tmp-shm"
+  # The online backup reads a consistent copy, also while the app writes.
+  if ! (umask 077 && "$SQLITE" "$db" ".timeout 10000" ".backup '$tmp'"); then
+    rm -f "$tmp" "$tmp-wal" "$tmp-shm"
+    die "could not copy $db. The old copies are not changed."
+  fi
+  # A copy in rollback mode is one file, with no -wal and -shm files next to it.
+  "$SQLITE" "$tmp" "PRAGMA journal_mode=DELETE;" >/dev/null 2>&1 || true
+  check="$("$SQLITE" "$tmp" "PRAGMA quick_check;" 2>&1 | head -n 1)"
+  rm -f "$tmp-wal" "$tmp-shm"
+  if [[ "$check" != "ok" ]]; then
+    rm -f "$tmp"
+    die "the copy failed the check ($check). The old copies are not changed."
+  fi
+  mv -f "$tmp" "$dest"
+  chmod 600 "$dest"
+  # Keep only the newest copies.
+  copies | tail -n +"$((KEEP + 1))" | while IFS= read -r old; do
+    rm -f -- "$old"
+  done
+  echo "$(date '+%Y-%m-%d %H:%M:%S') Saved $dest ($(du -h "$dest" | cut -f1 | tr -d ' '))."
+}
+
+cmd_list() {
+  local file n=0
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    n=$((n + 1))
+    printf '%s  %s\n' "$(du -h "$file" | cut -f1 | tr -d ' ')" "$file"
+  done < <(copies)
+  [[ "$n" -gt 0 ]] || echo "No copies in $BACKUP_DIR."
+}
+
+app_runs() {
+  pgrep -f "${WARP_APP_PATTERN:-$BUNDLE_ID|WarpOss.app/Contents/MacOS}" >/dev/null 2>&1
+}
+
+cmd_restore() {
+  local from="$1" db answer saved
+  [[ -f "$from" ]] || from="$BACKUP_DIR/$1"
+  [[ -f "$from" ]] || die "no copy $1. Run \"$prog list\"."
+  [[ "$("$SQLITE" "$from" "PRAGMA quick_check;" 2>&1 | head -n 1)" == "ok" ]] ||
+    die "the copy $from failed the check."
+  if app_runs; then
+    die "Warp runs. Quit Warp (Cmd+Q) first, because it writes the database."
+  fi
+  db="$(find_db)"
+  echo "This replaces $db"
+  echo "with $from."
+  if [[ -z "${WARP_DB_RESTORE_YES:-}" ]]; then
+    read -r -p 'Type "yes" to go on: ' answer
+    [[ "$answer" == "yes" ]] || die "stopped. Nothing changed."
+  fi
+  if [[ -f "$db" ]]; then
+    saved="$db.before-restore-$(date +%Y%m%d-%H%M%S)"
+    mv -f "$db" "$saved"
+    echo "The old database is now $saved"
+  fi
+  rm -f "$db-wal" "$db-shm"
+  mkdir -p "$(dirname "$db")"
+  cp "$from" "$db"
+  chmod 600 "$db"
+  echo "Done. Start Warp."
+}
+
+ZSHRC="${ZDOTDIR:-$HOME}/.zshrc"
+HOOK_START="# >>> warp-fork db backup >>>"
+HOOK_END="# <<< warp-fork db backup <<<"
+
+# Makes a copy only when today has none. The shell hook runs this.
+cmd_daily() {
+  [[ -f "$BACKUP_DIR/warp-$(date +%Y-%m-%d).sqlite" ]] && return 0
+  mkdir -p "$BACKUP_DIR"
+  cmd_backup >>"$BACKUP_DIR/backup.log" 2>&1
+}
+
+# A launchd job cannot read the Warp app group folder, because macOS keeps the
+# data of an app private. A shell that Warp starts can read it. So the first
+# Warp shell of each day makes the copy, in the background.
+cmd_install() {
+  if [[ -f "$ZSHRC" ]] && grep -qF "$HOOK_START" "$ZSHRC"; then
+    echo "The hook is already in $ZSHRC."
+    return
+  fi
+  cat >>"$ZSHRC" <<HOOK
+
+$HOOK_START
+# Copy the Warp tab database once a day, from the first WarpOss shell of the day.
+if [[ "\${__CFBundleIdentifier:-}" == "$BUNDLE_ID" ]] && command -v warp-db-backup >/dev/null; then
+  (warp-db-backup daily >/dev/null 2>&1 &)
+fi
+$HOOK_END
+HOOK
+  echo "Added the daily backup hook to $ZSHRC. It runs in new Warp tabs."
+}
+
+cmd_uninstall() {
+  if [[ -f "$ZSHRC" ]] && grep -qF "$HOOK_START" "$ZSHRC"; then
+    local tmp="$ZSHRC.warp-db-backup.tmp"
+    awk -v start="$HOOK_START" -v end="$HOOK_END" '
+      $0 == start { skip = 1; next }
+      $0 == end { skip = 0; next }
+      !skip { print }
+    ' "$ZSHRC" >"$tmp"
+    cat "$tmp" >"$ZSHRC"
+    rm -f "$tmp"
+    echo "Removed the hook from $ZSHRC. The copies stay in $BACKUP_DIR."
+  else
+    echo "No hook in $ZSHRC."
+  fi
+}
+
+case "${1:-backup}" in
+  -h | --help | help) usage ;;
+  backup | now) cmd_backup ;;
+  daily) cmd_daily ;;
+  list | ls) cmd_list ;;
+  restore)
+    [[ $# -eq 2 ]] || die "usage: $prog restore FILE"
+    cmd_restore "$2"
+    ;;
+  install) cmd_install ;;
+  uninstall) cmd_uninstall ;;
+  path) find_db ;;
+  *) die "unknown command \"$1\". Run \"$prog --help\"." ;;
+esac
