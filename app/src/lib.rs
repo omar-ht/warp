@@ -51,6 +51,8 @@ mod menu;
 mod modal;
 mod morning_brief;
 mod network;
+#[cfg(not(target_family = "wasm"))]
+mod no_login;
 mod notebooks;
 mod notification;
 mod palette;
