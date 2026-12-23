@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# warp-upstream-sync: merge the upstream Warp repo into the fork, and check the build.
+#
+# The script never changes your working tree. It makes a new worktree on a new
+# branch "sync/upstream-YYYY-MM-DD" from the fork branch, merges upstream there
+# and runs a build check. It writes a report and shows a macOS notification.
+#
+#   warp-upstream-sync               merge and check (no push)
+#   warp-upstream-sync --push        also push the sync branch to origin when the
+#                                    build check passes, and update the master
+#                                    mirror to upstream (never with --force)
+#   warp-upstream-sync --no-build    merge only, no build check
+#   warp-upstream-sync status        show how far the fork is behind upstream
+#   warp-upstream-sync install       run "--push" each Saturday at 10:00 (launchd)
+#   warp-upstream-sync uninstall     stop the weekly run
+#
+# Settings (environment):
+#   WARP_SYNC_REPO             the fork clone (default: the repo of this script)
+#   WARP_SYNC_FORK_BRANCH      the branch with the fork work (default fork-main)
+#   WARP_SYNC_UPSTREAM_URL     default https://github.com/warpdotdev/warp.git
+#   WARP_SYNC_UPSTREAM_BRANCH  default master
+#   WARP_SYNC_BUILD_CMD        default: cargo check of the app
+#   WARP_SYNC_REPORT_DIR       default ~/.local/share/warp-fork/upstream-sync
+#
+# A merge conflict stops the run. The report lists the files. Merge by hand in
+# a worktree, or ask Claude Code to do it.
+
+set -euo pipefail
+
+prog="warp-upstream-sync"
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+script_dir="$(cd "$(dirname "$0")" && pwd -P)"
+REPO="${WARP_SYNC_REPO:-$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null || true)}"
+FORK_BRANCH="${WARP_SYNC_FORK_BRANCH:-fork-main}"
+UPSTREAM_URL="${WARP_SYNC_UPSTREAM_URL:-https://github.com/warpdotdev/warp.git}"
+UPSTREAM_BRANCH="${WARP_SYNC_UPSTREAM_BRANCH:-master}"
+BUILD_CMD="${WARP_SYNC_BUILD_CMD:-FRAMEWORK_OVERRIDE=dev cargo check -p warp --features gui}"
+REPORT_DIR="${WARP_SYNC_REPORT_DIR:-$HOME/.local/share/warp-fork/upstream-sync}"
+LABEL="dev.warp-fork.upstream-sync"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+
+die() {
+  echo "$prog: $*" >&2
+  exit 1
+}
+
+usage() {
+  sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+git_repo() {
+  git -C "$REPO" "$@"
+}
+
+notify() {
+  if [[ -z "${WARP_SYNC_NO_NOTIFY:-}" ]] && command -v osascript >/dev/null; then
+    osascript -e "display notification \"$1\" with title \"Warp upstream sync\"" >/dev/null 2>&1 || true
+  fi
+}
+
+ensure_upstream() {
+  if ! git_repo remote get-url upstream >/dev/null 2>&1; then
+    git_repo remote add upstream "$UPSTREAM_URL"
+  fi
+  git_repo fetch --quiet upstream "$UPSTREAM_BRANCH"
+}
+
+cmd_status() {
+  [[ -n "$REPO" ]] || die "no repo. Set WARP_SYNC_REPO."
+  ensure_upstream
+  local upstream_ref="upstream/$UPSTREAM_BRANCH" behind ahead
+  git_repo rev-parse --verify --quiet "$FORK_BRANCH" >/dev/null ||
+    die "no branch $FORK_BRANCH. Set WARP_SYNC_FORK_BRANCH."
+  behind="$(git_repo rev-list --count "$FORK_BRANCH..$upstream_ref")"
+  ahead="$(git_repo rev-list --count "$upstream_ref..$FORK_BRANCH")"
+  echo "$FORK_BRANCH is $behind commits behind and $ahead commits ahead of $upstream_ref."
+}
+
+# Runs the merge and the build check. Writes the report to stdout.
+run_sync() {
+  local push="$1" build="$2"
+  local day branch worktree upstream_ref behind log status=0
+  day="$(date +%Y-%m-%d)"
+  branch="sync/upstream-$day"
+  upstream_ref="upstream/$UPSTREAM_BRANCH"
+  worktree="${TMPDIR:-/tmp}/warp-upstream-sync-$day-$$"
+
+  # "set -e" is off in this function (it runs on the left of "||"), so each step
+  # that can fail has its own check.
+  if ! ensure_upstream; then
+    echo "- Result: could not fetch $UPSTREAM_URL."
+    RESULT="could not fetch upstream"
+    return 1
+  fi
+  if ! git_repo rev-parse --verify --quiet "$FORK_BRANCH" >/dev/null; then
+    echo "- Result: no branch $FORK_BRANCH. Set WARP_SYNC_FORK_BRANCH."
+    RESULT="no fork branch"
+    return 1
+  fi
+  behind="$(git_repo rev-list --count "$FORK_BRANCH..$upstream_ref")" || return 1
+
+  echo "# Upstream sync, $(date '+%Y-%m-%d %H:%M')"
+  echo
+  echo "- Fork branch: \`$FORK_BRANCH\` ($(git_repo rev-parse --short "$FORK_BRANCH"))"
+  echo "- Upstream: \`$upstream_ref\` ($(git_repo rev-parse --short "$upstream_ref")), $behind new commits"
+  if [[ "$behind" -eq 0 ]]; then
+    echo "- Result: nothing to merge."
+    RESULT="nothing to merge"
+    return 0
+  fi
+
+  local base="$branch" n=1
+  while git_repo rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; do
+    n=$((n + 1))
+    branch="$base-$n"
+  done
+  if ! git_repo worktree add --quiet -b "$branch" "$worktree" "$FORK_BRANCH"; then
+    echo "- Result: could not make the worktree $worktree."
+    RESULT="could not make the worktree"
+    return 1
+  fi
+  echo "- Sync branch: \`$branch\`"
+
+  if ! git -C "$worktree" merge --no-edit --quiet "$upstream_ref" >/dev/null 2>&1; then
+    echo "- Result: **merge conflict**. Nothing was pushed."
+    echo
+    echo "Files with conflicts:"
+    git -C "$worktree" diff --name-only --diff-filter=U | sed 's/^/- /'
+    git -C "$worktree" merge --abort || true
+    git_repo worktree remove --force "$worktree"
+    git_repo branch -D "$branch" >/dev/null
+    RESULT="merge conflict"
+    return 1
+  fi
+  echo "- Merge: OK"
+
+  if [[ "$build" -eq 1 ]]; then
+    log="$REPORT_DIR/$day-build.log"
+    echo "- Build check: \`$BUILD_CMD\` (log: $log)"
+    # The worktree uses the target folder of the main clone, so the check is incremental.
+    if (cd "$worktree" && CARGO_TARGET_DIR="$REPO/target" bash -c "$BUILD_CMD") >"$log" 2>&1; then
+      echo "- Build: OK"
+    else
+      status=1
+      echo "- Build: **failed**. Nothing was pushed. The branch stays local, so you can fix it."
+      echo "  The last errors:"
+      echo
+      echo '```'
+      grep -E '^(error|warning: unused)' -A5 "$log" | head -n 40 || tail -n 40 "$log"
+      echo '```'
+    fi
+  fi
+
+  if [[ "$status" -eq 0 && "$push" -eq 1 ]]; then
+    if git_repo push --quiet origin "$branch" 2>/dev/null; then
+      echo "- Pushed \`$branch\` to origin."
+    else
+      echo "- Push of \`$branch\` failed. Push it by hand."
+    fi
+    # The master branch of the fork mirrors upstream. Only a fast-forward is allowed.
+    if git_repo push --quiet origin "$upstream_ref:refs/heads/$UPSTREAM_BRANCH" 2>/dev/null; then
+      echo "- Updated the \`$UPSTREAM_BRANCH\` mirror on origin."
+    else
+      echo "- The \`$UPSTREAM_BRANCH\` mirror on origin is not a fast-forward. It was not changed."
+    fi
+  fi
+
+  git_repo worktree remove --force "$worktree"
+  echo
+  if [[ "$status" -eq 0 ]]; then
+    echo "Next: review \`$branch\`, then merge it into \`$FORK_BRANCH\`:"
+    echo "\`git switch $FORK_BRANCH && git merge --ff-only $branch\`"
+    RESULT="merged $behind commits, build OK"
+    [[ "$build" -eq 1 ]] || RESULT="merged $behind commits, no build check"
+  else
+    RESULT="merged, but the build failed"
+  fi
+  return "$status"
+}
+
+cmd_sync() {
+  local push=0 build=1 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --push) push=1 ;;
+      --no-build) build=0 ;;
+      *) die "unknown option $arg" ;;
+    esac
+  done
+  [[ -n "$REPO" ]] || die "no repo. Set WARP_SYNC_REPO."
+  mkdir -p "$REPORT_DIR"
+  local report status=0
+  report="$REPORT_DIR/$(date +%Y-%m-%d).md"
+  RESULT="failed"
+  run_sync "$push" "$build" >"$report" 2>&1 || status=$?
+  cat "$report"
+  notify "$RESULT. Report: $report"
+  return "$status"
+}
+
+cmd_install() {
+  local self
+  self="$script_dir/$(basename "$0")"
+  mkdir -p "$(dirname "$PLIST")" "$REPORT_DIR"
+  cat >"$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>$self</string>
+    <string>--push</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>WARP_SYNC_REPO</key><string>$REPO</string>
+    <key>WARP_SYNC_FORK_BRANCH</key><string>$FORK_BRANCH</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key><integer>6</integer>
+    <key>Hour</key><integer>10</integer>
+    <key>Minute</key><integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key><string>$REPORT_DIR/launchd.log</string>
+  <key>StandardErrorPath</key><string>$REPORT_DIR/launchd.log</string>
+</dict>
+</plist>
+EOF
+  plutil -lint "$PLIST" >/dev/null || die "the plist is not valid: $PLIST"
+  if [[ -n "${WARP_SYNC_NO_LAUNCHCTL:-}" ]]; then
+    echo "Wrote $PLIST (launchctl skipped)."
+    return
+  fi
+  launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
+  launchctl bootstrap "gui/$(id -u)" "$PLIST"
+  echo "The sync runs each Saturday at 10:00. Reports: $REPORT_DIR"
+}
+
+cmd_uninstall() {
+  launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
+  rm -f "$PLIST"
+  echo "The weekly sync is off."
+}
+
+case "${1:-}" in
+  -h | --help | help) usage ;;
+  status) cmd_status ;;
+  install) cmd_install ;;
+  uninstall) cmd_uninstall ;;
+  "" | --*) cmd_sync "$@" ;;
+  *) die "unknown command \"$1\". Run \"$prog --help\"." ;;
+esac
