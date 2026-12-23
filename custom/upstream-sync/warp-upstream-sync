@@ -30,7 +30,9 @@ set -euo pipefail
 prog="warp-upstream-sync"
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
-script_dir="$(cd "$(dirname "$0")" && pwd -P)"
+# Follow the link from ~/.local/bin, so that the repo is found from the real file.
+SELF="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+script_dir="$(cd "$(dirname "$SELF")" && pwd -P)"
 REPO="${WARP_SYNC_REPO:-$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null || true)}"
 FORK_BRANCH="${WARP_SYNC_FORK_BRANCH:-fork-main}"
 UPSTREAM_URL="${WARP_SYNC_UPSTREAM_URL:-https://github.com/warpdotdev/warp.git}"
@@ -200,8 +202,6 @@ cmd_sync() {
 }
 
 cmd_install() {
-  local self
-  self="$script_dir/$(basename "$0")"
   mkdir -p "$(dirname "$PLIST")" "$REPORT_DIR"
   cat >"$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -212,7 +212,7 @@ cmd_install() {
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>$self</string>
+    <string>$SELF</string>
     <string>--push</string>
   </array>
   <key>EnvironmentVariables</key>
