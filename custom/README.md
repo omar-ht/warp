@@ -61,11 +61,17 @@ The script links the tools into `~/.local/bin` and copies each example settings 
 | `~/.config/warp-fork/prod-guard.sh` | The prod guard and the AWS chip: prod patterns, account names |
 | `~/.config/warp-fork/git-roots` | The Git repos panel: your code folders, one on each line |
 
-For the Jira chip title and status, save a Jira API token in the macOS keychain. Get a token at <https://id.atlassian.com/manage-profile/security/api-tokens>. Then run this in a terminal (it asks for the token, so the token is not in your shell history):
+For the Jira chip title and status, save a Jira API token in the macOS keychain:
+
+1. Open <https://id.atlassian.com/manage-profile/security/api-tokens> and click **Create API token**. Do not use the "with scopes" option, because a scoped token does not work with your site address.
+2. Click **Copy** in the token dialog.
+3. Run this command. It saves the token from the clipboard only when the clipboard holds a token:
 
 ```sh
-security add-generic-password -a "$(git config --global user.email)" -s warp-jira-chip -w
+[[ "$(pbpaste)" == ATATT* ]] && security add-generic-password -U -a "$(git config --global user.email)" -s warp-jira-chip -w "$(pbpaste)" && echo saved
 ```
+
+Do not type or paste the token at a `security ... -w` prompt, because that prompt keeps only the first 128 characters. A Jira token is longer, so Jira refuses the cut token. The account (`-a`) must be the email of your Atlassian login.
 
 ### 1.5 First start
 
@@ -289,7 +295,7 @@ open target/debug/bundle/osx/WarpOss.app
 | Problem | Fix |
 |---|---|
 | A new chip shows nothing | Open a new tab. Check the settings file of the chip. Run the chip script in a terminal, for example `warp-pr-chip`. |
-| The Jira chip shows only the key | Save the Jira token in the keychain (see 1.4). |
+| The Jira chip shows only the key | Save the Jira token in the keychain from the clipboard (see 1.4). A token typed at the `-w` prompt is cut at 128 characters. |
 | The build is very slow | Quit WarpOss and other large apps. Check that no old `rustc` process still runs: `pgrep -fl rustc`. |
 | The app does not start after a build | Start it from `target/debug/bundle/osx/WarpOss.app`. |
 | Tabs are lost after a bad build | Quit WarpOss, run `warp-db-backup list`, then `warp-db-backup restore <file>`. |

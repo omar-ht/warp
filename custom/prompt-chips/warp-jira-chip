@@ -9,8 +9,10 @@
 #
 # Settings: ~/.config/warp-fork/jira.sh (see jira.example.sh).
 # Token (optional, for the status and the title): a macOS keychain item with
-# the service name "warp-jira-chip". Its account is your Atlassian email:
-#   security add-generic-password -a "you@example.com" -s warp-jira-chip -w
+# the service name "warp-jira-chip". Its account is your Atlassian email.
+# Copy the token, then save it from the clipboard (the -w prompt keeps only 128
+# characters, and a Jira token is longer):
+#   security add-generic-password -U -a "you@example.com" -s warp-jira-chip -w "$(pbpaste)"
 # Without a token, the chip shows only the key.
 #
 # The script keeps the status and the title for each key in a cache, so most
