@@ -13,8 +13,11 @@ All fork code is in new files, mostly in this `custom/` folder and in new Rust m
 
 | Tool | Why | Install |
 |---|---|---|
-| Xcode (the full app, not only the command line tools) | The macOS build | App Store, then `sudo xcode-select --switch /Applications/Xcode.app` |
+| Xcode (the full app, not only the command line tools) | The macOS build | App Store. Then run `sudo xcode-select --switch /Applications/Xcode.app` and `xcodebuild -runFirstLaunch`. |
+| Homebrew | The packages below | See <https://brew.sh> |
 | Rust (rustup) | The build | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
+| `protoc` (protobuf) | The build | `brew install protobuf` |
+| `cargo-bundle` 0.11.0 | Makes the `.app` | `./script/install_cargo_bundle` in the repo, after the clone (step 1.2) |
 | `gh` (GitHub CLI) | The PR chip, the brief | `brew install gh`, then `gh auth login` |
 | `claude` (Claude Code CLI) | The morning brief, the wrap-up, the weekly summary | See the Claude Code docs. Connect Jira and Slack in claude.ai. |
 | `aws` CLI | The AWS chip (optional) | `brew install awscli` |
@@ -26,10 +29,12 @@ All fork code is in new files, mostly in this `custom/` folder and in new Rust m
 git clone https://github.com/omar-ht/warp.git warp-fork
 cd warp-fork
 git switch fork-main
+./script/install_cargo_bundle
 WARP_SKIP_COMMON_SKILLS_INSTALL=1 ./script/run --dont-open
 open target/debug/bundle/osx/WarpOss.app
 ```
 
+- Do not run `./script/bootstrap`, because it also installs Docker, gcloud and other tools that the fork does not need.
 - The first build takes 30 to 60 minutes. A later build is faster.
 - Quit WarpOss (Cmd+Q) before you build again, because `./script/run` deletes the old app first.
 - Close other large apps during the build. A build with low memory uses swap and takes much longer.
@@ -276,8 +281,6 @@ WARP_SKIP_COMMON_SKILLS_INSTALL=1 ./script/run --dont-open
 custom/install.sh
 open target/debug/bundle/osx/WarpOss.app
 ```
-
-The maintainer merges upstream Warp into `fork-main` about once a week.
 
 ## 5. Problems
 
