@@ -30,7 +30,7 @@ git clone https://github.com/omar-ht/warp.git warp-fork
 cd warp-fork
 git switch fork-main
 ./script/install_cargo_bundle
-WARP_SKIP_COMMON_SKILLS_INSTALL=1 ./script/run --dont-open
+WARP_SKIP_COMMON_SKILLS_INSTALL=1 ./script/run --dont-open --format osx
 open target/debug/bundle/osx/WarpOss.app
 ```
 
@@ -38,7 +38,8 @@ open target/debug/bundle/osx/WarpOss.app
 - The first build takes 30 to 60 minutes. A later build is faster.
 - Quit WarpOss (Cmd+Q) before you build again, because `./script/run` deletes the old app first.
 - Close other large apps during the build. A build with low memory uses swap and takes much longer.
-- Start the app from `target/debug/bundle/osx/`. Do not use the copy in `bundle/dmg/`, because it can be out of date.
+- `--format osx` makes only the app. Without it, the build also makes a disk image with a second app copy in `bundle/dmg/`, and macOS then shows two WarpOss icons.
+- Start the app from `target/debug/bundle/osx/`. If you have an old `target/debug/bundle/dmg/` folder, delete it.
 - The app keeps its settings in `~/.warp-oss/`. Your normal Warp app is not changed.
 
 ### 1.3 Install the command-line tools
@@ -285,7 +286,7 @@ Quit WarpOss (Cmd+Q) first, because the build deletes the old app. Then run:
 ```sh
 git switch fork-main
 git pull
-WARP_SKIP_COMMON_SKILLS_INSTALL=1 ./script/run --dont-open
+WARP_SKIP_COMMON_SKILLS_INSTALL=1 ./script/run --dont-open --format osx
 custom/install.sh
 open target/debug/bundle/osx/WarpOss.app
 ```
