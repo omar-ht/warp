@@ -184,6 +184,8 @@ The fork holds back such a paste and shows a message. Paste again within 8 secon
 
 When you close a terminal tab, Warp deletes its saved commands and output. The fork first writes them to a text file in `~/.local/share/warp-fork/archive/<day>/`.
 
+Warp keeps a closed tab for 60 seconds, so that Cmd+Shift+T can reopen it. The archive file comes after that time.
+
 ```sh
 warp-archive                 # the newest closed tabs
 warp-archive search "error"  # search all closed tabs (a regex, case is ignored)
