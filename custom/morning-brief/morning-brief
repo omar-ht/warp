@@ -382,6 +382,8 @@ run_claude() {
   DENIED="$DENIED,mcp__claude_ai_Atlassian__executeWrite,mcp__claude_ai_Atlassian__executeDestructive"
   DENIED="$DENIED,mcp__claude_ai_Atlassian__createConfluenceContent,mcp__claude_ai_Atlassian__updateConfluenceContent"
   DENIED="$DENIED,mcp__claude_ai_Atlassian__addGraphContext"
+  DENIED="$DENIED,mcp__claude_ai_Google_Calendar__create_event,mcp__claude_ai_Google_Calendar__update_event"
+  DENIED="$DENIED,mcp__claude_ai_Google_Calendar__delete_event,mcp__claude_ai_Google_Calendar__respond_to_event"
 
   # Run from the output folder, so no project CLAUDE.md loads.
   # exec makes CLAUDE_PID the claude process itself, so the watchdog stops claude and not a subshell.

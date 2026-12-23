@@ -17,7 +17,7 @@ Use the read tools that you have. Load a tool with tool search before you call i
    - For each channel in "Settings", call `slack_read_channel` with `oldest` set to the window start value. Read a thread with `slack_read_thread` only when it mentions me, asks a question or records a decision.
    - Find messages that mention me: `slack_search_public_and_private` with the query `<@MY_USER_ID> after:<date>`.
    - Find direct messages to me: `slack_search_public_and_private` with the query `to:<@MY_USER_ID> after:<date>`. If that query fails, skip it.
-3. **Meetings.** Use `list_meetings` for meetings after the window start and for today. For each past meeting, use `get_meeting_action_items` to find the action items for me.
+3. **Meetings.** Use `list_meetings` for meetings after the window start and for today. For each past meeting, use `get_meeting_action_items` to find the action items for me. If you have the Google Calendar tools, also use `list_events` on the `primary` calendar for the events of today. Skip the events that I declined.
 4. **Local data.** Use the git commits, pull requests, Claude Code sessions, the previous brief and the wrap-up of the previous day below.
 
 ## Rules

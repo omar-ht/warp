@@ -26,6 +26,7 @@ GH_ENABLED=1
 CLAUDE_MODEL="sonnet"
 CLAUDE_TIMEOUT_SECONDS=600
 
-# More read-only tools, comma-separated. For example, Google Calendar tools
-# after you authorize the connector.
+# More read-only tools, comma-separated. After you connect Google Calendar in
+# claude.ai, add its read tools (the script always blocks its write tools):
+# EXTRA_ALLOWED_TOOLS="mcp__claude_ai_Google_Calendar__list_events,mcp__claude_ai_Google_Calendar__get_event,mcp__claude_ai_Google_Calendar__list_calendars"
 EXTRA_ALLOWED_TOOLS=""

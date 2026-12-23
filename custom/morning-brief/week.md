@@ -17,7 +17,7 @@ The daily briefs and wrap-ups of the week (below) are the main source. Use the o
 2. **Slack.**
    - For each channel in "Settings", call `slack_read_channel` with `oldest` set to the window start value. Read only the top-level messages. Read a thread with `slack_read_thread` only when it records a decision or mentions me.
    - Find messages that mention me: `slack_search_public_and_private` with the query `<@MY_USER_ID> after:<date>`.
-3. **Meetings.** Use `list_meetings` for the meetings in the window and for the next 7 days.
+3. **Meetings.** Use `list_meetings` for the meetings in the window and for the next 7 days. If you have the Google Calendar tools, also use `list_events` on the `primary` calendar for the events of the next 7 days. Skip the events that I declined.
 4. **Local data.** Use the git commits, pull requests, Claude Code sessions, and the briefs and wrap-ups below.
 
 ## Rules

@@ -77,7 +77,7 @@ Open the command palette with **Cmd+P** and type the command name.
 
 | # | Feature | How to use it | Tested in the app |
 |---|---|---|---|
-| 1 | Meetings in the brief | Connect Google Calendar in claude.ai, then add its read tools to `EXTRA_ALLOWED_TOOLS` | No (waits for the connector) |
+| 1 | Meetings in the brief | Connect Google Calendar in claude.ai, then add its read tools to `EXTRA_ALLOWED_TOOLS` (see `custom/morning-brief/config.example.sh`) | Script tested |
 | 2 | Copy the standup | Palette: "Copy the standup from the morning brief" | Yes |
 | 3 | End-of-day wrap-up | Palette: "Write the end-of-day wrap-up" | No |
 | 4 | Weekly summary | Palette: "Write the weekly summary" | No |
