@@ -211,6 +211,7 @@ pub use pane::morning_brief_pane::MorningBriefPane;
 pub use pane::network_log_pane::NetworkLogPane;
 pub use pane::notebook_pane::NotebookPane;
 pub use pane::settings_pane::SettingsPane;
+pub use pane::ssh_panel_pane::SshPanelPane;
 pub use pane::terminal_pane::TerminalPane;
 pub use pane::workflow_pane::WorkflowPane;
 pub use pane::{
@@ -2033,6 +2034,16 @@ impl PaneGroup {
             }
             LeafContents::GitPanel => {
                 let pane: Box<dyn AnyPaneContent + 'static> = Box::new(GitPanelPane::new(ctx));
+                let pane_id = pane.as_pane().id();
+                pane_contents.insert(pane_id, pane);
+                let focus = InitialFocus {
+                    focused_pane: leaf.is_focused.then_some(pane_id),
+                    active_session: None,
+                };
+                Ok((PaneData::new(pane_id), focus))
+            }
+            LeafContents::SshPanel => {
+                let pane: Box<dyn AnyPaneContent + 'static> = Box::new(SshPanelPane::new(ctx));
                 let pane_id = pane.as_pane().id();
                 pane_contents.insert(pane_id, pane);
                 let focus = InitialFocus {

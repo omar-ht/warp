@@ -597,6 +597,9 @@ pub const CLAUDE_SESSIONS_PANE_KIND: &str = "claude_sessions";
 /// The [`pane_leaves::kind`] value for the Git panel.
 pub const GIT_PANEL_PANE_KIND: &str = "git_panel";
 
+/// The [`pane_leaves::kind`] value for the SSH hosts panel.
+pub const SSH_PANEL_PANE_KIND: &str = "ssh_panel";
+
 /// The [`pane_leaves::kind`] value for AI document panes.
 pub const AI_DOCUMENT_PANE_KIND: &str = "ai_document";
 

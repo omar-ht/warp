@@ -19,6 +19,7 @@ pub(crate) mod onboarding;
 pub(crate) mod openwarp_launch_modal;
 pub(crate) mod orchestration_launch_modal;
 pub(crate) mod right_panel;
+mod ssh_panel;
 mod startup_directory;
 mod tab_grouping;
 #[cfg(test)]
@@ -24604,6 +24605,12 @@ impl TypedActionView for Workspace {
             }
             OpenGitPanel => {
                 self.open_git_panel(ctx);
+            }
+            OpenSshPanel => {
+                self.open_ssh_panel(ctx);
+            }
+            RunSshCommand { command } => {
+                self.run_ssh_command(command, ctx);
             }
             OpenClaudeSessions => {
                 self.open_claude_sessions(ctx);

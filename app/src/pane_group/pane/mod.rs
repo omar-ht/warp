@@ -28,6 +28,7 @@ pub(super) mod morning_brief_pane;
 pub(super) mod network_log_pane;
 pub(super) mod notebook_pane;
 pub(super) mod settings_pane;
+pub(super) mod ssh_panel_pane;
 pub(super) mod terminal_pane;
 pub mod view;
 pub mod workflow_pane;
@@ -68,6 +69,7 @@ use crate::server::telemetry::SharingDialogSource;
 use crate::settings::PaneSettings;
 use crate::settings_view::SettingsView;
 use crate::settings_view::environments_page::EnvironmentsPageView;
+use crate::ssh_panel::view::SshPanelView;
 use crate::terminal::TerminalView;
 use crate::terminal::available_shells::AvailableShell;
 use crate::view_components::action_button::ActionButton;
@@ -154,6 +156,7 @@ pub(crate) enum IPaneType {
     MorningBrief,
     ClaudeSessions,
     GitPanel,
+    SshPanel,
     DeferredPlaceholder,
     /// A pane type only for tests.
     #[cfg(test)]
@@ -181,6 +184,7 @@ impl Display for IPaneType {
             IPaneType::MorningBrief => write!(f, "Morning Brief"),
             IPaneType::ClaudeSessions => write!(f, "Claude Sessions"),
             IPaneType::GitPanel => write!(f, "Git Panel"),
+            IPaneType::SshPanel => write!(f, "SSH Panel"),
             IPaneType::DeferredPlaceholder => write!(f, "Placeholder"),
             #[cfg(test)]
             IPaneType::Dummy => write!(f, "Dummy"),
@@ -288,6 +292,11 @@ impl PaneId {
     /// Creates a Claude sessions [`PaneId`] from a [`ViewContext<PaneView<ClaudeSessionsView>>`].
     pub fn from_claude_sessions_pane_ctx(ctx: &ViewContext<PaneView<ClaudeSessionsView>>) -> Self {
         Self::new_from_ctx(IPaneType::ClaudeSessions, ctx)
+    }
+
+    /// Creates an SSH panel [`PaneId`] from a [`ViewContext<PaneView<SshPanelView>>`].
+    pub fn from_ssh_panel_pane_ctx(ctx: &ViewContext<PaneView<SshPanelView>>) -> Self {
+        Self::new_from_ctx(IPaneType::SshPanel, ctx)
     }
 
     /// Creates a Git panel [`PaneId`] from a [`ViewContext<PaneView<GitPanelView>>`].
@@ -407,6 +416,11 @@ impl PaneId {
     /// Creates a Claude sessions [`PaneId`] from a [`PaneView<ClaudeSessionsView>`] entity ID.
     pub fn from_claude_sessions_pane_view(view: &ViewHandle<PaneView<ClaudeSessionsView>>) -> Self {
         Self::new(IPaneType::ClaudeSessions, view)
+    }
+
+    /// Creates an SSH panel [`PaneId`] from a [`PaneView<SshPanelView>`] entity ID.
+    pub fn from_ssh_panel_pane_view(view: &ViewHandle<PaneView<SshPanelView>>) -> Self {
+        Self::new(IPaneType::SshPanel, view)
     }
 
     /// Creates a Git panel [`PaneId`] from a [`PaneView<GitPanelView>`] entity ID.
@@ -542,6 +556,9 @@ impl PaneId {
             }
             IPaneType::GitPanel => {
                 ChildView::<PaneView<GitPanelView>>::with_id(self.0.pane_view_id).finish()
+            }
+            IPaneType::SshPanel => {
+                ChildView::<PaneView<SshPanelView>>::with_id(self.0.pane_view_id).finish()
             }
             IPaneType::ClaudeSessions => {
                 ChildView::<PaneView<ClaudeSessionsView>>::with_id(self.0.pane_view_id).finish()

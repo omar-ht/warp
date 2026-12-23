@@ -158,6 +158,8 @@ pub enum LeafContents {
     ClaudeSessions,
     /// The Git panel. Stateless: the repos come from the roots file.
     GitPanel,
+    /// The SSH hosts panel. Stateless: the hosts come from `~/.ssh/config`.
+    SshPanel,
 }
 
 #[cfg(feature = "local_fs")]
@@ -195,7 +197,8 @@ impl LeafContents {
             | LeafContents::GetStarted
             | LeafContents::MorningBrief
             | LeafContents::ClaudeSessions
-            | LeafContents::GitPanel => true,
+            | LeafContents::GitPanel
+            | LeafContents::SshPanel => true,
         }
     }
 }

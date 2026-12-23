@@ -4474,6 +4474,7 @@ impl PaneGroup {
             | IPaneType::NetworkLog
             | IPaneType::ClaudeSessions
             | IPaneType::GitPanel
+            | IPaneType::SshPanel
             | IPaneType::DeferredPlaceholder => TypedPane::Other,
             #[cfg(test)]
             IPaneType::Dummy => TypedPane::Other,

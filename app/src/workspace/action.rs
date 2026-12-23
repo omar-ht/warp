@@ -897,6 +897,12 @@ pub enum WorkspaceAction {
     },
     /// Opens the Git panel tab, or focuses it when it is open.
     OpenGitPanel,
+    /// Opens the SSH hosts panel tab, or focuses it when it is open.
+    OpenSshPanel,
+    /// Opens a terminal tab and runs an `ssh` command from the SSH hosts panel.
+    RunSshCommand {
+        command: String,
+    },
     /// Opens or focuses a window scoped to the specified team.
     OpenNewWindowForTeam {
         team_uid: ServerId,
@@ -1033,7 +1039,9 @@ impl WorkspaceAction {
             | OpenMorningReport { .. }
             | OpenClaudeSessions
             | ResumeClaudeSession { .. }
-            | OpenGitPanel => true, // actions that actually change a state of the state of user's
+            | OpenGitPanel
+            | OpenSshPanel
+            | RunSshCommand { .. } => true, // actions that actually change a state of the state of user's
             // workspace would most likely require a save, so that if the app gets
             // restarted, the user can continue working
             AutoupdateFailureLink

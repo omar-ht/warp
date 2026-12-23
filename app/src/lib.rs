@@ -76,6 +76,7 @@ mod search_bar;
 mod server;
 mod session_management;
 mod shell_indicator;
+mod ssh_panel;
 mod suggestions;
 mod system;
 mod tab;
@@ -2012,6 +2013,7 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|_| morning_brief::MorningBriefModel::default());
     ctx.add_singleton_model(|_| claude_sessions::ClaudeSessionsModel::default());
     ctx.add_singleton_model(|_| git_panel::GitPanelModel::default());
+    ctx.add_singleton_model(|_| ssh_panel::SshPanelModel::default());
     ctx.add_singleton_model(|_| pricing::PricingInfoModel::new());
     ctx.add_singleton_model(ai::pricing_promotion::PricingPromotionState::new);
     ctx.add_singleton_model(|ctx| {
@@ -2250,6 +2252,7 @@ pub(crate) fn initialize_app(
     morning_brief::init(ctx);
     claude_sessions::init(ctx);
     git_panel::init(ctx);
+    ssh_panel::init(ctx);
     workflows::init(ctx);
     themes::theme_chooser::init(ctx);
     themes::theme_creator_modal::init(ctx);
